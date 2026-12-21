@@ -1,0 +1,24 @@
+# datasets (keep only the README)
+data/*
+!data/README.md
+
+# environments and caches
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# secrets
+.env
+
+# trained models / pickles
+*.pkl
+
+# captured face images and security photos
+captured_faces/
+security_photos/
+
+# front end
+node_modules/
+dist/
+.pytest_cache/

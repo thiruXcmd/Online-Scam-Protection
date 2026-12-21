@@ -1,0 +1,24 @@
+# Versions are not pinned yet; pin them once the project works.
+
+# --- Web backend ---
+flask             # backend API and serving the demo UI (FastAPI is the alternative)
+
+# --- Data and classic ML ---
+pandas            # load and clean datasets
+numpy             # numeric arrays and maths
+scikit-learn      # baseline models, metrics, Isolation Forest, train/test split
+xgboost           # main fraud model (gradient boosting; LightGBM is the alternative)
+imbalanced-learn  # SMOTE / class weights because fraud is under 0.2% of data
+joblib            # save and load trained models
+
+# --- Vision ---
+opencv-python     # webcam capture and image handling
+mediapipe         # Face Mesh landmarks for blink / head-turn liveness
+deepface          # pretrained FaceNet/ArcFace embeddings for face matching
+
+# --- Notebooks and plots ---
+jupyter           # run experiments in notebooks
+matplotlib        # plots for metrics and dashboard charts
+
+# --- Testing ---
+pytest            # small tests for each module
