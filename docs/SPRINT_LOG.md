@@ -91,7 +91,12 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
 - **Goal:**
 - **Stories picked:** E5-S0 (React mock-up with dummy data)
 - **E5-S0:** screens built (sign-up/consent, pay, messages with links, face check, blocked, settings, dashboard). All data, risk scores, link results, camera and SMS are simulated; no Python engine is connected. Clicked through in a browser on 22 Dec 2026.
-- **E5-S2 (started):** app/server.py connects the browser camera to liveness and enrollment, plus check-url and score-transaction. /verify-face, /decide and /dashboard are not built. The camera routes were parked with E3 later the same day.
+- **E5-S2 (app/server.py, app/bank.py):** endpoints for check-url, score-transaction, decide, verify, it-was-me, it-wasnt-me, cancel, reset-account and dashboard, each with a test. The face endpoints wait for E3. A decision takes about 20 to 100 ms once the models are loaded (first use of the link scanner: 1.3 s).
+  - Cancelling after a wrong code or PIN starts the hold, otherwise a thief could cancel and pay again for new tries.
+  - Everything is in memory: a restart clears payments, holds and freezes. Saving is E5-S5. The Pay screen still uses fake scores (E5-S1).
+  - The simulated code is sent back to the app so the demo can show it; a real bank must never do that.
+  - **Problem found in E1 (not fixed yet):** location_sim.py shares 6.36M payments among only 5,000 users, so a "normal" user makes about 40 payments a day (26 in 6 hours on average). People who pay less often look strange to the model. On the test split, genuine transfers with no payment in the last 6 hours: known receiver 1.4% blocked and 37.9% checked (5,677 payments); new receiver 26.6% blocked and 71.7% checked (1,133). With 10 or more: new receiver 0.6% blocked, 78.3% checked.
+  - The headline metrics in E1 hide this, because nearly all test users are that busy. Workaround: the demo user has 1,000 made-up hourly payments. Proper fix: more simulated users, retrain, then tune the limits again.
 - **Done:**
 - **Blocked:**
 - **What I learned (for the viva):**

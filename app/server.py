@@ -1,8 +1,16 @@
 """
-Small backend so the React app can test the real Python modules (first part of E5-S2).
+E5-S2: The backend. The React app talks to the Python modules through these addresses.
 
-It only passes data between the browser and the modules; the checks themselves are in
-phishing/ and fraud/. The face routes are parked in face/app_parts/ until E3 is picked again.
+  POST /api/check-url           is this link safe?
+  POST /api/score-transaction   the fraud model alone (Test lab tab)
+  POST /api/decide              a new payment: approve, verify or block
+  POST /api/verify              one typed code or PIN
+  POST /api/it-was-me, /api/it-wasnt-me, /api/cancel    answers for a waiting payment
+  POST /api/reset-account       new password and PIN after a freeze
+  GET  /api/dashboard           counts and the decision log
+
+It only passes data along: the payment steps are in app/bank.py, the checks in phishing/, fraud/
+and engine/. The face routes are parked in face/app_parts/ until E3 is picked again.
 
 Run from the project root, then start the front end with "npm run dev" in app/frontend:
     venv\\Scripts\\python -m app.server
@@ -10,15 +18,20 @@ Run from the project root, then start the front end with "npm run dev" in app/fr
 Limits: a demo for one person on this computer. No login, so do not put it on a network.
 """
 
+import threading
 from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, request
 
+from app.bank import DemoBank
 from fraud.predict import predict
 from phishing.predict import check_link
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024   # refuse huge uploads
+
+bank = DemoBank(datetime.now())
+lock = threading.Lock()   # one payment step at a time, so money cannot be spent twice
 
 
 @app.before_request
@@ -29,6 +42,14 @@ def only_from_our_app():
         return jsonify(message="Not allowed."), 403
 
 
+def body():
+    """The JSON sent by the app, which must be an object like {"amount": 500}."""
+    data = request.get_json()
+    if not isinstance(data, dict):
+        raise ValueError("Send a JSON object.")
+    return data
+
+
 @app.errorhandler(ValueError)
 def bad_input(error):
     return jsonify(message=str(error)), 400
@@ -36,7 +57,7 @@ def bad_input(error):
 
 @app.post("/api/check-url")
 def check_url():
-    url = str(request.get_json().get("url", "")).strip()
+    url = str(body().get("url", "")).strip()
     if not url:
         raise ValueError("Enter a link.")
     return jsonify(check_link(url))   # reads the text only, never opens the link
@@ -44,7 +65,7 @@ def check_url():
 
 @app.post("/api/score-transaction")
 def score_transaction():
-    data = request.get_json()
+    data = body()
     # Made-up past for the test user: daily payments from Chennai to 3 friends.
     home = {"city": "Chennai", "country": "India", "lat": 13.08, "lon": 80.27,
             "ip_lat": 13.08, "ip_lon": 80.27, "device_id": "my-phone"}
@@ -55,6 +76,50 @@ def score_transaction():
                "receiver_id": str(data["receiver"]),
                "device_id": "new-phone" if data.get("newDevice") else "my-phone"}
     return jsonify(score=predict(payment, history, "Chennai"))
+
+
+@app.post("/api/decide")
+def decide_payment():
+    with lock:
+        return jsonify(bank.pay(body(), datetime.now()))
+
+
+@app.post("/api/verify")
+def verify():
+    data = body()
+    with lock:
+        return jsonify(bank.verify(data.get("id"), data.get("answer", ""), datetime.now()))
+
+
+@app.post("/api/it-was-me")
+def it_was_me():
+    with lock:
+        return jsonify(bank.it_was_me(body().get("id"), datetime.now()))
+
+
+@app.post("/api/it-wasnt-me")
+def it_wasnt_me():
+    with lock:
+        return jsonify(bank.it_wasnt_me(body().get("id"), datetime.now()))
+
+
+@app.post("/api/cancel")
+def cancel():
+    with lock:
+        return jsonify(bank.cancel(body().get("id"), datetime.now()))
+
+
+@app.post("/api/reset-account")
+def reset_account():
+    data = body()
+    with lock:
+        return jsonify(bank.reset(data.get("password", ""), data.get("pin", "")))
+
+
+@app.get("/api/dashboard")
+def dashboard():
+    with lock:
+        return jsonify(bank.dashboard(datetime.now()))
 
 
 if __name__ == "__main__":

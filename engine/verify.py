@@ -37,6 +37,7 @@ class Verification:
         self.need_both = need_both    # True: the PIN is a second proof, not a way around the code
         self.step = "code"            # code -> pin -> held, or passed
         self.tries_left = CODE_TRIES
+        self.failed = 0               # wrong answers so far, in both steps
         self.held_until = None
         self.new_code(now)
 
@@ -58,6 +59,7 @@ class Verification:
             self.step, self.tries_left = "passed", 0
             return self.reply("Thank you, it is confirmed.")
 
+        self.failed += 1
         self.tries_left -= 1          # an expired code also uses up a try
         if self.tries_left == 0:
             return self.next_step(now)
@@ -78,10 +80,14 @@ class Verification:
         if self.step == "code" and not self.need_both:
             self.step, self.tries_left = "pin", PIN_TRIES
             return self.reply("The code did not work. Enter your PIN instead.")
-        self.step = "held"
-        self.held_until = now + timedelta(minutes=HOLD_MINUTES)
+        self.start_hold(now)
         return self.reply(f"Payment on hold. No money has moved. You can pay again after "
                           f"{self.held_until:%H:%M}. If this was not you, change your PIN.")
+
+    def start_hold(self, now):
+        self.step = "held"
+        self.held_until = now + timedelta(minutes=HOLD_MINUTES)
+        return self.held_until
 
     def on_hold(self, now):
         return self.held_until is not None and now < self.held_until
