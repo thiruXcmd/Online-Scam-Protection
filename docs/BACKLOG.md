@@ -100,7 +100,7 @@ E6-S2 (security photo) wait for E3. The face code is kept in face/.
 ## E4 Decision engine + fallback flow (Sprint 2)
 
 **E4-S1 (M)** As a bank, I want risk thresholds mapped to actions so that low risk is approved, medium needs a face check, and high is blocked.
-- Below 0.3 approves, 0.3 to 0.95 asks for verification (one-time code for now), from 0.95 blocks. (Planned as about 0.7; changed after tuning, see the sprint log.)
+- Below 0.3 approves, 0.3 to 0.96 asks for verification (one-time code for now), from 0.96 blocks. (Planned as about 0.7; changed after tuning, see the sprint log.)
 - Thresholds are in one config place, easy to change.
 - Tuning on test data is recorded and justified.
 

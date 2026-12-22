@@ -5,18 +5,22 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
 ## Sprint 1 (Week 1): E1 Fraud scoring, then E2 Phishing scanner
 - **Goal:**
 - **Stories picked:** E1-S4 (XGBoost fraud model), E1-S5 (Isolation Forest), E1-S6 (predict function), E2-S1 (URL features), E2-S3 (blocklist and rules), E2-S4 (open / warn / block)
+- **Retrained on 22 Dec 2026 (second version). The numbers below are the new ones.** Two mistakes in the first version:
+  1. 5,000 simulated users shared 6.36M payments, about 40 a day each, so people who pay less often looked suspicious. Now 200,000 users, about one payment a day (32 in the 31 days). The number was chosen because it is realistic, not because of its score.
+  2. The model learned from the few km of random noise in the simulated locations. An exact 0 km, or no shared location (filled in as 0), made a likely theft look safe: one example went from 0.97 to 0.32. Now distances below 50 km count as 0 (SAME_PLACE_KM in fraud/features.py).
+  - Effect: PR-AUC fell from 0.849 to 0.787. The first number was flattered by very long user histories.
+  - Genuine transfers with no payment in the last 6 hours, first version to second: known receiver checked 37.9% to 16.6% and blocked 1.4% to 0.5%; new receiver blocked 26.6% to 2.4%, but checked 71.7% to 82.0% (these used the 0.95 block limit).
+  - The test split was looked at while finding these mistakes, so the test results may be slightly optimistic.
 - **E1-S4 metrics (PaySim, all 6.36M rows, stratified 80/20 test split, 1,643 test frauds; location/device SIMULATED):**
-  - Baseline logistic: PR-AUC 0.621, precision 0.785, recall 0.615, F1 0.690
-  - XGBoost (class weights): PR-AUC 0.849, precision 0.941, recall 0.747, F1 0.833 (threshold 0.994, tuned on validation split)
-  - Caveat: simulated device/receiver signals (new_device, new_receiver) drive most of the score, so real-world results would differ.
+  - Baseline logistic: PR-AUC 0.557, precision 0.652, recall 0.522, F1 0.580
+  - XGBoost (class weights): PR-AUC 0.787, precision 0.906, recall 0.694, F1 0.786 (threshold 0.996, tuned on validation split)
+  - Caveat: simulated device/receiver signals drive most of the score (new_device alone has 56% of the feature importance), so real-world results would differ.
 - **E1-S5 metrics (same test split):**
-  - PR-AUC: Isolation Forest alone 0.127, XGBoost alone 0.849, blend with 10% / 20% / 30% anomaly 0.837 / 0.825 / 0.812
-  - Of 109 frauds XGBoost scores below 0.5, the top 5% anomaly scores catch 37 (flagging 63,123 payments); the top 1% catch 7 (flagging 12,482)
+  - PR-AUC: Isolation Forest alone 0.156, XGBoost alone 0.787, blend with 10% / 20% / 30% anomaly 0.757 / 0.729 / 0.703
+  - Of 141 frauds XGBoost scores below 0.5, the top 5% anomaly scores catch 24 (flagging 63,518 payments); the top 1% catch 5 (flagging 12,553)
   - Result: blending lowers PR-AUC, so Isolation Forest should not be mixed into the risk score.
-- **E1-S6 (predict function):** about 30-40 ms per score in the demo after the model is loaded.
-  - Genuine test payments (1,270,881): 97.4% score below 0.3, 1.9% from 0.3 to 0.7, 0.7% above 0.7.
-  - Fraud test payments (1,643): 4.6% below 0.3, 4.3% from 0.3 to 0.7, 91.2% above 0.7.
-  - Limit (cold start): a usual Rs 42,000 payment to a known receiver scores 0.93 with no history, 0.61 with 30 earlier payments, 0.25 with 300. Training users had about 1,270 each. E4 must handle this.
+- **E1-S6 (predict function):** about 30-50 ms per score in the demo after the model is loaded.
+  - Limits seen with the demo user: at 3 am even a usual Rs 500 payment scores 0.98 (night payments are rare and riskier in PaySim), and very small transfers score higher than large ones because PaySim has few of them.
 - **E2 dataset:** Kaggle `msaosman/malicious-phish-csv` (data/malicious_phish.csv), 651,191 rows: benign 428,103, defacement 96,457, phishing 94,111, malware 32,520; 10,072 duplicate URLs.
   - Collection bias: a written `http(s)://` appears in 8.3% of benign but 26.4% of phishing URLs (`www.`: 3.1% vs 38.7%). E2-S2 must strip both before training and not use no_https.
 - **E2-S2 metrics (510,109 cleaned URLs, 17.2% phishing; split with no website in both train and test; threshold 0.5):**
@@ -58,21 +62,20 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
   - Thresholds (EAR 60% / 85% of the person's normal, nose position 0.32 / 0.68) are starting values, not yet tuned.
   - 22 Dec 2026: a screen replay PASSED the blink/turn check (1 of 1). Added DeepFace anti-spoofing (MiniFASNet) on trial: it is logged beside the check and does not yet change pass or fail.
   - Limits: a replay that happens to turn the correct way can pass (about 1 in 2), a live deepfake can follow the prompts, and poor light or glasses can cause false rejects.
-- **E4-S1 (engine/decide.py, limits in engine/config.py: approve below 0.3, verify from 0.3, block from 0.95):**
-  - Limits compared on a validation split (1,016,706 genuine, 1,314 fraud; location/device SIMULATED). Fraud and genuine payments at or above each limit: 0.2 = 95.5% and 3.19%; 0.3 = 95.1% and 2.35%; 0.7 = 90.0% and 0.60%; 0.95 = 82.3% and 0.09%.
-  - Why 0.3 to verify: 0.2 catches only 0.4 points more fraud but checks about a third more genuine payments.
-  - Why 0.95 to block, not the planned 0.7: at 0.7 only 16% of blocks would be fraud; 0.95 is the first limit tried where most are (55%). Fraud from 0.3 to 0.95 still has to pass verification.
-  - Why no blocks under 5 earlier payments: on validation 14 such blocks would be fraud and 49 genuine, so these are verified. The cost: real fraud on a new account only meets the one-time code.
-  - Test split with the saved model (1,270,881 genuine, 1,643 fraud): genuine 97.38% approved, 2.52% verified, 0.09% blocked (1,200); fraud 4.6% approved (75 missed), 11.1% verified (183), 84.3% blocked (1,385).
-  - Limit: scores stay high for short histories. In made-up cases a usual payment still needs a code after 30 earlier payments (0.57 to 0.65), and a new receiver alone scores 0.91 to 0.94.
-  - The Pay screen does not use this yet (E5-S1 and E5-S2); it still has the fake scores.
+- **E4-S1 (engine/decide.py, limits in engine/config.py: approve below 0.3, verify from 0.3, block from 0.96; numbers from the retrained model):**
+  - Limits compared on a validation split (1,016,706 genuine, 1,314 fraud; location/device SIMULATED). Fraud and genuine payments at or above each limit: 0.2 = 95.0% and 8.77%; 0.3 = 93.4% and 5.86%; 0.7 = 86.1% and 1.17%; 0.96 = 77.0% and 0.09%.
+  - Why 0.3 to verify: 0.2 catches 1.6 points more fraud but checks about half as many genuine payments again.
+  - Why 0.96 to block, not the planned 0.7: at 0.7 only 9% of blocks would be fraud; 0.96 is the first limit tried where most are (53%; 47% at 0.95). Fraud from 0.3 to 0.96 still has to pass verification.
+  - Why no blocks under 5 earlier payments: on validation 94 such blocks would be fraud and 254 genuine, so these are verified. The cost: real fraud on a new account only meets the one-time code.
+  - Test split with the saved model (1,270,881 genuine, 1,643 fraud): genuine 93.76% approved, 6.17% verified, 0.07% blocked (911); fraud 5.4% approved (88 missed), 22.3% verified (367), 72.3% blocked (1,188).
+  - The Pay screen does not use this yet (E5-S1); it still has the fake scores.
 - **E4-S2 (warned link adds 0.2 to the score, WARNED_LINK_BOOST in engine/config.py):**
   - 0.2 was chosen by hand. No dataset links scam messages to payments, so it is not tuned and its effect on real scams is unknown.
-  - What-if on the validation split, as if EVERY payment followed a warned link: genuine verified 2.27% to 5.06%, genuine blocked 0.08% to 0.45%; fraud approved 4.95% to 3.20%, fraud blocked 81.28% to 87.90%.
+  - What-if on the validation split, as if EVERY payment followed a warned link: genuine verified 5.80% to 14.28%, genuine blocked 0.06% to 0.72%; fraud approved 6.62% to 2.74%, fraud blocked 69.86% to 76.41%.
   - Limit: a payment the model scores below 0.1 is still approved after a warned link. The engine relies on the app to say the link was warned, and links opened in other apps are not seen.
 - **E4-S3 (engine/verify.py):** one-time code (3 tries, each code lasts 5 minutes), then PIN (2 tries), then a 30 minute hold. Automated tests walk through every path.
   - The numbers were chosen by hand and are in engine/config.py.
-  - The hold is for the user, not only the payment, so starting a new payment does not give new tries. The backend must check on_hold() first (E5-S2, not built).
+  - The hold is for the user, not only the payment, so starting a new payment does not give new tries. The backend checks this before every payment (app/bank.py).
   - Limits: SMS and notification are only text. The PIN fallback helps when no SMS arrives, but a thief who knows the PIN can pass without the code. A scammer can also talk the user into giving the code.
   - The Pay screen does not use this yet; there, one wrong code still holds the payment.
 - **E4-S4 (engine/blocked.py):** the question appears on the "Payment blocked" screen. "It was me" needs the one-time code AND the PIN (the PIN stands in for face until E3), then the payment is approved. "It wasn't me" freezes the account until a new password and PIN are set. Automated tests cover both.
@@ -95,8 +98,7 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
   - Cancelling after a wrong code or PIN starts the hold, otherwise a thief could cancel and pay again for new tries.
   - Everything is in memory: a restart clears payments, holds and freezes. Saving is E5-S5. The Pay screen still uses fake scores (E5-S1).
   - The simulated code is sent back to the app so the demo can show it; a real bank must never do that.
-  - **Problem found in E1 (not fixed yet):** location_sim.py shares 6.36M payments among only 5,000 users, so a "normal" user makes about 40 payments a day (26 in 6 hours on average). People who pay less often look strange to the model. On the test split, genuine transfers with no payment in the last 6 hours: known receiver 1.4% blocked and 37.9% checked (5,677 payments); new receiver 26.6% blocked and 71.7% checked (1,133). With 10 or more: new receiver 0.6% blocked, 78.3% checked.
-  - The headline metrics in E1 hide this, because nearly all test users are that busy. Workaround: the demo user has 1,000 made-up hourly payments. Proper fix: more simulated users, retrain, then tune the limits again.
+  - Testing this story showed two mistakes in the simulated data of E1. Both are fixed and the model is retrained (see Sprint 1). The demo user now has 30 made-up earlier payments, one a day.
 - **Done:**
 - **Blocked:**
 - **What I learned (for the viva):**

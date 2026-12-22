@@ -5,7 +5,7 @@ How they were chosen: engine/tune_thresholds.py, results in docs/SPRINT_LOG.md (
 """
 
 APPROVE_BELOW = 0.3   # a score below this is approved
-BLOCK_FROM = 0.95     # a score from here is blocked; anything in between must be verified
+BLOCK_FROM = 0.96     # a score from here is blocked; anything in between must be verified
 
 # With fewer earlier payments than this, the model knows too little about the user and most
 # of its blocks are wrong. Such a payment is verified instead of blocked.

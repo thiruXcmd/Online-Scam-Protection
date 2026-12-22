@@ -23,6 +23,11 @@ from fraud.location_sim import haversine_km, CITY_LAT, CITY_LON
 # Speed above this between two payments is treated as impossible (a plane is ~900 km/h).
 IMPOSSIBLE_SPEED_KMH = 900
 
+# Distances below this count as 0, "the same place". Location is only rough, and without this the
+# model learned from the few km of random noise in the simulation: an exact 0 km (or a user who
+# shares no location, which is filled in as 0) made a likely theft look much safer.
+SAME_PLACE_KM = 50
+
 FEATURE_COLUMNS = [
     # --- transaction features ---
     "amount_log",            # log of the amount (so huge amounts do not dominate)
@@ -45,6 +50,12 @@ FEATURE_COLUMNS = [
     "new_country",           # 1 if the user never paid from this country before
     "travel_mode",           # 1 if the user switched travel mode ON for this trip
 ]
+
+
+def rough_distance(lat1, lon1, lat2, lon2):
+    """Distance in km, but 0 when it is below SAME_PLACE_KM. Missing locations stay missing."""
+    km = haversine_km(lat1, lon1, lat2, lon2)
+    return km * ~(km < SAME_PLACE_KM)
 
 
 def build_features(df, label="isFraud"):
@@ -91,19 +102,19 @@ def build_features(df, label="isFraud"):
 
     # --- location features ------------------------------------------------------------
     home_code = s["home_city"].cat.codes.to_numpy()
-    f["dist_from_home_km"] = haversine_km(s["device_lat"], s["device_lon"],
-                                          CITY_LAT[home_code], CITY_LON[home_code])
+    f["dist_from_home_km"] = rough_distance(s["device_lat"], s["device_lon"],
+                                            CITY_LAT[home_code], CITY_LON[home_code])
 
     # Speed since the user's previous payment (device location). First payment: speed 0.
     prev_lat = by_user["device_lat"].shift(1)
     prev_lon = by_user["device_lon"].shift(1)
     prev_step = by_user["step"].shift(1)
-    km = haversine_km(prev_lat, prev_lon, s["device_lat"], s["device_lon"])
+    km = rough_distance(prev_lat, prev_lon, s["device_lat"], s["device_lon"])
     hours = (s["step"] - prev_step).clip(lower=1)  # steps are whole hours; use at least 1 hour
     f["travel_speed_kmh"] = (km / hours).fillna(0.0).clip(upper=20000)
     f["impossible_travel"] = (f["travel_speed_kmh"] > IMPOSSIBLE_SPEED_KMH).astype(int)
 
-    f["device_ip_gap_km"] = haversine_km(s["device_lat"], s["device_lon"], s["ip_lat"], s["ip_lon"])
+    f["device_ip_gap_km"] = rough_distance(s["device_lat"], s["device_lon"], s["ip_lat"], s["ip_lon"])
 
     f["new_city"] = ((s.groupby(["user_id", "city"], observed=True).cumcount() == 0) & has_history).astype(int)
     f["new_country"] = ((s.groupby(["user_id", "country"], observed=True).cumcount() == 0) & has_history).astype(int)

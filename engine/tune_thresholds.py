@@ -10,7 +10,7 @@ The split is the same as in fraud/train_model.py:
 
 Location, receiver and device data are SIMULATED, so these are prototype results.
 
-Run from the project root (about 2 minutes, all 6 million payments; fraud is too rare for a sample):
+Run from the project root (about 4 minutes, all 6 million payments; fraud is too rare for a sample):
     venv\\Scripts\\python -m engine.tune_thresholds
 """
 
@@ -33,7 +33,7 @@ def count_earlier_payments(data):
 
 def show_limits(scores, fraud):
     """For each limit: who is at or above it, and how much of that is really fraud."""
-    for limit in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99):
+    for limit in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.96, 0.97, 0.99):
         above = scores >= limit
         print(f"  {limit:<5} genuine {100 * above[~fraud].mean():6.3f}%   "
               f"fraud {100 * above[fraud].mean():5.1f}%   precision {fraud[above].mean():.3f}")

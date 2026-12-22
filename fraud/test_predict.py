@@ -72,3 +72,10 @@ def test_bad_input_is_rejected():
         features_for({**CHENNAI, "time": NOW, "amount": 0}, [], "Chennai")
     with pytest.raises(ValueError):
         features_for({**CHENNAI, "time": NOW}, [], "Atlantis")
+
+
+def test_a_few_km_makes_no_difference():
+    # Same city, slightly different spot: must give the same features as not moving at all.
+    nearby = {**CHENNAI, "time": NOW, "lat": 13.10, "lon": 80.25, "ip_lat": 13.20}
+    exact = {**CHENNAI, "time": NOW}
+    assert features_for(nearby, HISTORY, "Chennai").equals(features_for(exact, HISTORY, "Chennai"))

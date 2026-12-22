@@ -38,15 +38,14 @@ def place(city):
     raise ValueError("Unknown city.")
 
 
-def fake_history(now, count=1000):
-    """Made-up earlier payments, one every hour.
+def fake_history(now, count=30):
+    """Made-up earlier payments: one a day, the last one an hour ago.
 
-    No real person pays this often. But the model learned from simulated users who make about 40
-    payments a day, and it gives high scores to anyone who pays less (see docs/SPRINT_LOG.md, E5-S2).
+    The amounts are large because the model learned from PaySim, where small transfers are rare.
     """
-    return [{**place(HOME_CITY), "device_id": PHONE, "time": now - timedelta(hours=i),
+    return [{**place(HOME_CITY), "device_id": PHONE, "time": now - timedelta(days=i, hours=1),
              "amount": 40000 + 1000 * (i % 5), "receiver_id": REGULAR_RECEIVERS[i % 3]}
-            for i in range(count, 0, -1)]
+            for i in reversed(range(count))]
 
 
 class DemoBank:

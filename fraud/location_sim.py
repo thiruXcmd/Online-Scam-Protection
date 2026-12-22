@@ -55,6 +55,10 @@ CITY_LAT = np.array([c[2] for c in CITIES])
 CITY_LON = np.array([c[3] for c in CITIES])
 N_INDIAN = 12  # home cities are chosen from the first 12
 
+# 6.36M PaySim payments in 31 days / 200,000 users = about one payment a day each.
+# It was 5,000 users first: 40 payments a day, so the model found ordinary people suspicious.
+N_USERS = 200_000
+
 MIN_IMPOSSIBLE_KM = 1500  # injected fraud is at least this far from the user's last payment
 
 
@@ -65,7 +69,7 @@ def haversine_km(lat1, lon1, lat2, lon2):
     return 6371 * 2 * np.arcsin(np.sqrt(a))
 
 
-def simulate_location(df, label="isFraud", n_users=5000, seed=42,
+def simulate_location(df, label="isFraud", n_users=N_USERS, seed=42,
                       inject_rate=0.6, spoof_rate=0.4,
                       trip_rate=0.15, travel_mode_rate=0.7):
     """Return a copy of df with synthetic user and location columns added.
@@ -147,9 +151,10 @@ def simulate_location(df, label="isFraud", n_users=5000, seed=42,
 
     # --- 5. Receivers and devices (also SIMULATED: PaySim's receivers rarely repeat and it has no device) ---
     # Each user has 15 regular receivers; favourites (low numbers) get more payments.
+    # The three kinds of receiver use separate number ranges, so they can never be mixed up.
     regular = user * 1000 + (15 * rng.random(n) ** 2).astype(int)
-    brand_new = 10_000_000 + rng.integers(0, 1_000_000, n)  # a random receiver never paid before
-    mule = 20_000_000 + rng.integers(0, 500, n)             # small pool of mule accounts used by fraudsters
+    brand_new = 10_000_000_000 + rng.integers(0, 1_000_000, n)  # a random receiver never paid before
+    mule = 20_000_000_000 + rng.integers(0, 500, n)             # small pool of mule accounts used by fraudsters
     roll = rng.random(n)
     receiver = np.where(is_fraud,
                         np.where(roll < 0.8, mule, regular),        # fraud: 80% go to a mule account
