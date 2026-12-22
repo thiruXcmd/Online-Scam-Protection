@@ -1,0 +1,7 @@
+# Known bad links, checked before anything else (E2-S3).
+# One per line. A domain alone blocks the whole domain and its subdomains.
+# A domain with a path blocks only that page (use this on shared hosting sites).
+# These entries are made up for the demo (.example and 192.0.2.x lead nowhere).
+free-gift.example
+198.51.100.7
+shared-host.example/fake-bank/login
