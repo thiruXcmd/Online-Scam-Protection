@@ -1,0 +1,4 @@
+/* Camera preview, mirrored so it behaves like a mirror. */
+.camera { display: block; width: 100%; max-width: 400px; border-radius: 8px; margin-bottom: 8px; transform: scaleX(-1); }
+.camera[hidden] { display: none; }
+.prompt { font-size: 1.3rem; font-weight: 600; }

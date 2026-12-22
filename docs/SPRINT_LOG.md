@@ -46,14 +46,52 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
 
 ## Sprint 2 (Week 2): E3 Face verification + liveness, then E4 Decision engine + fallback flow
 - **Goal:**
-- **Stories picked:**
-- **Done:**
-- **Blocked:**
+- **Stories picked:** E3-S1 (face enrollment), E3-S2 (liveness), E4-S1 (thresholds to actions), E4-S2 (warned link raises the score), E4-S3 (retries, PIN, temporary hold), E4-S4 (It was me / It wasn't me), E4-S5 (notifications)
+- **Change of plan (22 Dec 2026):** E3 is parked, not finished; face is added after the rest works. Its code stays in face/ (app pieces in face/app_parts/) and the notes below are kept. Medium-risk payments use a simulated one-time code for now.
+- **E3-S1:** code and automated tests done (FaceNet512 via DeepFace, YuNet detector, 3 pictures, encrypted averaged embedding). Webcam enrollment with a real face not yet tried. No liveness check until E3-S2.
+- **E3-S2:** code and automated tests done (MediaPipe Face Landmarker; blink by Eye Aspect Ratio plus a head turn to a random side, in random order; turning the wrong way fails). The blink-only idea was extended because a video replay can contain blinks.
+  - Webcam results (to be filled in after testing, several tries each):
+    - Live person: 1 of 1 passed (first try; more tries needed)
+    - Photo, first version of the check: PASSED once (a failure; it should be rejected). Added two flat-picture checks (face height during a blink, nose pop-out during a turn, thresholds 10% and 0.07 untuned); retest: photo rejected 3 of 3 (2 timed out on the turn, 1 on the blink with eyes at 96% of normal; the pop-out check has not yet been exercised by a photo); live person passed 3 of 3 (eyes closed to 43%, 19% and 9% of normal, nose pop-out 0.16, 0.21 and 0.25)
+    - Screen replay of a video: not yet tested
+  - Blink limit tightened from 70% to 60% after a photo reached 79% (real blinks seen: 43%, 19%, 9%; one person only).
+  - Thresholds (EAR 60% / 85% of the person's normal, nose position 0.32 / 0.68) are starting values, not yet tuned.
+  - 22 Dec 2026: a screen replay PASSED the blink/turn check (1 of 1). Added DeepFace anti-spoofing (MiniFASNet) on trial: it is logged beside the check and does not yet change pass or fail.
+  - Limits: a replay that happens to turn the correct way can pass (about 1 in 2), a live deepfake can follow the prompts, and poor light or glasses can cause false rejects.
+- **E4-S1 (engine/decide.py, limits in engine/config.py: approve below 0.3, verify from 0.3, block from 0.95):**
+  - Limits compared on a validation split (1,016,706 genuine, 1,314 fraud; location/device SIMULATED). Fraud and genuine payments at or above each limit: 0.2 = 95.5% and 3.19%; 0.3 = 95.1% and 2.35%; 0.7 = 90.0% and 0.60%; 0.95 = 82.3% and 0.09%.
+  - Why 0.3 to verify: 0.2 catches only 0.4 points more fraud but checks about a third more genuine payments.
+  - Why 0.95 to block, not the planned 0.7: at 0.7 only 16% of blocks would be fraud; 0.95 is the first limit tried where most are (55%). Fraud from 0.3 to 0.95 still has to pass verification.
+  - Why no blocks under 5 earlier payments: on validation 14 such blocks would be fraud and 49 genuine, so these are verified. The cost: real fraud on a new account only meets the one-time code.
+  - Test split with the saved model (1,270,881 genuine, 1,643 fraud): genuine 97.38% approved, 2.52% verified, 0.09% blocked (1,200); fraud 4.6% approved (75 missed), 11.1% verified (183), 84.3% blocked (1,385).
+  - Limit: scores stay high for short histories. In made-up cases a usual payment still needs a code after 30 earlier payments (0.57 to 0.65), and a new receiver alone scores 0.91 to 0.94.
+  - The Pay screen does not use this yet (E5-S1 and E5-S2); it still has the fake scores.
+- **E4-S2 (warned link adds 0.2 to the score, WARNED_LINK_BOOST in engine/config.py):**
+  - 0.2 was chosen by hand. No dataset links scam messages to payments, so it is not tuned and its effect on real scams is unknown.
+  - What-if on the validation split, as if EVERY payment followed a warned link: genuine verified 2.27% to 5.06%, genuine blocked 0.08% to 0.45%; fraud approved 4.95% to 3.20%, fraud blocked 81.28% to 87.90%.
+  - Limit: a payment the model scores below 0.1 is still approved after a warned link. The engine relies on the app to say the link was warned, and links opened in other apps are not seen.
+- **E4-S3 (engine/verify.py):** one-time code (3 tries, each code lasts 5 minutes), then PIN (2 tries), then a 30 minute hold. Automated tests walk through every path.
+  - The numbers were chosen by hand and are in engine/config.py.
+  - The hold is for the user, not only the payment, so starting a new payment does not give new tries. The backend must check on_hold() first (E5-S2, not built).
+  - Limits: SMS and notification are only text. The PIN fallback helps when no SMS arrives, but a thief who knows the PIN can pass without the code. A scammer can also talk the user into giving the code.
+  - The Pay screen does not use this yet; there, one wrong code still holds the payment.
+- **E4-S4 (engine/blocked.py):** the question appears on the "Payment blocked" screen. "It was me" needs the one-time code AND the PIN (the PIN stands in for face until E3), then the payment is approved. "It wasn't me" freezes the account until a new password and PIN are set. Automated tests cover both.
+  - "It wasn't me" also works while someone else is typing the code, because the owner and a thief may be on different devices.
+  - Outcomes go to a list in memory; saving them is E5-S5.
+  - Limits: a thief with both the phone and the PIN can still confirm. The reset does not check who is asking; a real bank must. Sending the question to the owner's registered phone is not built.
+  - The Pay screen does not use this yet; there, "It was me" needs only the simulated code.
+- **E4-S5 (engine/notify.py):** one simulated SMS/push message for each verify or block decision, none for approved payments. No links, risk score or one-time code in the text. Automated tests done.
+  - Limits: nothing is really sent. A receiver name could still contain misleading words (it is only cut to one line of 40 characters).
+  - The Pay screen does not use this yet; it shows its own fixed text.
+- **Done:** E4-S1, E4-S2, E4-S3, E4-S4, E4-S5 (engine code and tests; connecting them to the app is E5)
+- **Blocked:** (cleared) on 22 Dec 2026 Windows Smart App Control blocked TensorFlow, so DeepFace could not run; it was turned off on the development laptop.
 - **What I learned (for the viva):**
 
 ## Sprint 3 (Week 3): E5 Web app + dashboard, E6 Extras, E7 Testing + report
 - **Goal:**
-- **Stories picked:**
+- **Stories picked:** E5-S0 (React mock-up with dummy data)
+- **E5-S0:** screens built (sign-up/consent, pay, messages with links, face check, blocked, settings, dashboard). All data, risk scores, link results, camera and SMS are simulated; no Python engine is connected. Clicked through in a browser on 22 Dec 2026.
+- **E5-S2 (started):** app/server.py connects the browser camera to liveness and enrollment, plus check-url and score-transaction. /verify-face, /decide and /dashboard are not built. The camera routes were parked with E3 later the same day.
 - **Done:**
 - **Blocked:**
 - **What I learned (for the viva):**

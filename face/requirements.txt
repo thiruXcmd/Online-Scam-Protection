@@ -1,0 +1,20 @@
+# Packages for the parked face module only. Run from the project root:
+#   pip install -r face/requirements.txt
+
+# --- Vision ---
+# Pinned to versions that work on the development laptop.
+opencv-python==4.11.0.86                 # webcam capture and image handling
+opencv-contrib-python-headless==4.11.0.86  # needed by deepface. If no camera window appears:
+                                         # pip install --force-reinstall --no-deps opencv-python==4.11.0.86
+# mediapipe (Face Mesh landmarks for liveness) is installed on its own, after this file:
+#   pip install --no-deps mediapipe==1.5.0
+# A normal install would add a second, newer OpenCV that clashes with the one pinned above.
+sounddevice==0.5.6   # needed by mediapipe
+flatbuffers==25.12.19  # needed by mediapipe and tensorflow
+deepface==0.0.106       # pretrained FaceNet/ArcFace embeddings for face matching
+tensorflow==2.19.1      # runs the DeepFace models
+tf-keras==2.19.0        # needed by deepface
+# PyTorch runs DeepFace's anti-spoofing model. For the smaller CPU-only build:
+#   pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.16.0
+cryptography            # encrypts the saved face embeddings

@@ -14,8 +14,12 @@ Roles: user (payer), bank (runs the engine), admin (monitors the dashboard).
 | Sprint | Week | Epics |
 |---|---|---|
 | 1 | Week 1 | E1 Fraud scoring, then E2 Phishing scanner |
-| 2 | Week 2 | E3 Face verification + liveness, then E4 Decision engine + fallback flow |
-| 3 | Week 3 | E5 Web app + dashboard, E6 Extras, E7 Testing + report |
+| 2 | Week 2 | E4 Decision engine + fallback flow |
+| 3 | Week 3 | E5 Web app + dashboard, E6 Extras, then E3 Face, E7 Testing + report |
+
+**Order changed on 22 Dec 2026:** E3 (face) is parked until E4, E5 and E6 work. Until then a one-time code
+(OTP) is used wherever a story below says face check. E5-S3's face step, the face endpoints in E5-S2 and
+E6-S2 (security photo) wait for E3. The face code is kept in face/.
 
 ---
 
@@ -72,7 +76,7 @@ Roles: user (payer), bank (runs the engine), admin (monitors the dashboard).
 - Thresholds are tuned using precision and recall on test data and the reason is written down.
 - Works on a few recent PhishTank URLs treated as text only.
 
-## E3 Face verification + liveness (Sprint 2)
+## E3 Face verification + liveness (parked, done last)
 
 **E3-S1 (M)** As a user, I want to enroll my face at sign-up so that I can be verified later.
 - A few webcam captures are taken with my knowledge.
@@ -93,10 +97,10 @@ Roles: user (payer), bank (runs the engine), admin (monitors the dashboard).
 - Messages cover poor light, no face, and no blink.
 - Feedback comes from simple checks (brightness, face found).
 
-## E4 Decision engine + fallback flow (Sprint 2, after E3)
+## E4 Decision engine + fallback flow (Sprint 2)
 
 **E4-S1 (M)** As a bank, I want risk thresholds mapped to actions so that low risk is approved, medium needs a face check, and high is blocked.
-- Below about 0.3 approves, about 0.3 to 0.7 asks for face verification, above 0.7 blocks.
+- Below 0.3 approves, 0.3 to 0.95 asks for verification (one-time code for now), from 0.95 blocks. (Planned as about 0.7; changed after tuning, see the sprint log.)
 - Thresholds are in one config place, easy to change.
 - Tuning on test data is recorded and justified.
 
@@ -105,12 +109,12 @@ Roles: user (payer), bank (runs the engine), admin (monitors the dashboard).
 - The rule is commented and tested with two cases.
 
 **E4-S3 (M)** As a user, I want 2-3 retries, then an OTP or PIN fallback, then a temporary hold so that I am never stuck at a dead end.
-- Each failed face check gives feedback and one more try.
-- After retries, OTP or PIN is offered; after that a temporary hold with notification.
+- Each failed check (one-time code for now, face later) gives feedback and one more try.
+- After retries, the PIN is offered (OTP or PIN once face is added); after that a temporary hold with notification.
 - A test walks through every path.
 
 **E4-S4 (M)** As a user, I want "It was me / It wasn't me" on a blocked payment so that real payments still go through and stolen accounts get frozen.
-- "It was me" needs face and OTP, then the payment goes through.
+- "It was me" needs face and OTP (OTP and PIN until face is added), then the payment goes through.
 - "It wasn't me" freezes the account and asks for a credential reset.
 - Both outcomes are logged.
 
