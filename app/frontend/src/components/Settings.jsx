@@ -1,4 +1,4 @@
-// Active Protection, travel mode and consent choices.
+// Active Protection and consent choices. Travel mode has its own card (TravelMode.jsx).
 import ConsentBoxes from './ConsentBoxes'
 
 export default function Settings({ settings, onChange, consent, onConsent }) {
@@ -15,21 +15,11 @@ export default function Settings({ settings, onChange, consent, onConsent }) {
         />
         <span>Active Protection: scan every link tapped in this app. Links in other apps are not seen.</span>
       </label>
-      <label className="check">
-        <input type="checkbox" checked={settings.travelMode} onChange={(e) => set('travelMode', e.target.checked)} />
-        <span>Travel mode: between these dates, another city is not treated as suspicious.</span>
-      </label>
-      {settings.travelMode && (
-        <div className="row">
-          <label>
-            From
-            <input type="date" value={settings.from} onChange={(e) => set('from', e.target.value)} />
-          </label>
-          <label>
-            To
-            <input type="date" value={settings.to} onChange={(e) => set('to', e.target.value)} />
-          </label>
-        </div>
+      {!settings.activeProtection && (
+        <p className="notice">
+          Links now open without a check, and a payment after a bad link is not checked harder. Be careful if someone
+          asked you to turn this off: scammers do that.
+        </p>
       )}
       <h2>Privacy</h2>
       <ConsentBoxes consent={consent} onChange={onConsent} />

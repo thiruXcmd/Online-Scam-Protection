@@ -1,25 +1,16 @@
-// High-risk payment. "It was me" needs a one-time code.
-import { useState } from 'react'
-import OtpForm from './OtpForm'
-
-export default function Blocked({ onConfirmed, onDenied, onClose }) {
-  const [step, setStep] = useState('ask') // ask | otp
-
-  if (step === 'otp') return <OtpForm onPass={onConfirmed} onFail={onClose} />
-
+// High-risk payment. "It was me" proves nothing by itself: the backend then asks for
+// the one-time code and the PIN. The "It wasn't me" button is in Pay.jsx, because it
+// must stay available during that check.
+export default function Blocked({ busy, onMe }) {
   return (
     <>
       <h2>Payment blocked</h2>
-      <p>This payment looks very risky, so no money has moved.</p>
-      <div className="row">
-        <button onClick={() => setStep('otp')}>It was me</button>
-        <button className="danger" onClick={onDenied}>
-          It wasn't me
+      <p>This payment looks very risky, so no money has moved. Was this you?</p>
+      <p>
+        <button disabled={busy} onClick={onMe}>
+          It was me
         </button>
-        <button className="secondary" onClick={onClose}>
-          Cancel payment
-        </button>
-      </div>
+      </p>
     </>
   )
 }

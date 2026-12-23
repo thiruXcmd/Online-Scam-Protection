@@ -1,14 +1,15 @@
-// Admin view: counts, a risk-over-time chart and the decision log.
+// Admin view of the saved decision log: counts, a risk-over-time chart and the log itself.
+import DecisionTable from './DecisionTable'
 import RiskChart from './RiskChart'
 
-export default function Dashboard({ log }) {
-  const count = (test) => log.filter((entry) => test(entry.outcome)).length
+export default function Dashboard({ counts, payments }) {
   const tiles = [
-    ['Payments', log.length],
-    ['Blocked or held', count((o) => o.startsWith('Blocked') || o.startsWith('Held'))],
-    ['Code checks passed', count((o) => o === 'Approved after one-time code')],
-    // Blocked, but the user proved it was them: the engine was wrong to block.
-    ['False positives', count((o) => o.includes('It was me'))],
+    ['Payments', counts.payments],
+    // What the engine decided. These three add up to all payments.
+    ['Approved at once', counts.approve],
+    ['Asked for a check', counts.verify],
+    ['Blocked', counts.block],
+    ['False positives', counts.false_positives],
   ]
 
   return (
@@ -21,34 +22,11 @@ export default function Dashboard({ log }) {
           </div>
         ))}
       </div>
-      <RiskChart log={log} />
-      <section className="card">
-        <h2>Decision log</h2>
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Day</th>
-                <th>Receiver</th>
-                <th>Amount (Rs)</th>
-                <th>Risk</th>
-                <th>Outcome</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...log].reverse().map((entry, i) => (
-                <tr key={log.length - i}>
-                  <td>{entry.day}</td>
-                  <td>{entry.receiver}</td>
-                  <td>{entry.amount.toLocaleString('en-IN')}</td>
-                  <td>{entry.risk.toFixed(2)}</td>
-                  <td>{entry.outcome}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <p className="muted">
+        A false positive is a blocked payment that the user then confirmed with "It was me", the code and the PIN.
+      </p>
+      <RiskChart payments={payments} />
+      <DecisionTable payments={payments} />
     </>
   )
 }

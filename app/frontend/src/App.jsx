@@ -1,27 +1,39 @@
 // Top of the app: remembers the shared state and picks which screen to show.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { get } from './backend'
 import SignUp from './components/SignUp'
 import Pay from './components/Pay'
 import Settings from './components/Settings'
 import Dashboard from './components/Dashboard'
 import TestLab from './components/TestLab'
-import { PAST_LOG, USER } from './dummyData'
+import TravelMode from './components/TravelMode'
 
 const TABS = ['Pay', 'Settings', 'Dashboard', 'Test lab']
 
 export default function App() {
   const [consent, setConsent] = useState(null) // null until sign-up is finished
-  const [settings, setSettings] = useState({ activeProtection: true, travelMode: false, from: '', to: '' })
+  const [settings, setSettings] = useState({ activeProtection: true })
   const [tab, setTab] = useState('Pay')
-  const [balance, setBalance] = useState(USER.balance)
-  const [log, setLog] = useState(PAST_LOG)
-  const [frozen, setFrozen] = useState(false)
+  // Balance, payments and freeze, as the backend knows them. null until the first answer.
+  const [bank, setBank] = useState(null)
+  const [error, setError] = useState('')
 
-  // Called once for every finished payment.
-  function record(entry) {
-    setLog((old) => [...old, entry])
-    if (entry.outcome.startsWith('Approved')) setBalance((b) => b - entry.amount)
+  // Ask the backend for the newest state. Called at the start and after every payment step.
+  async function refresh() {
+    try {
+      const state = await get('dashboard')
+      setBank(state)
+      setError('')
+      return state
+    } catch (problem) {
+      setError(problem.message)
+      return null
+    }
   }
+
+  useEffect(() => {
+    refresh()
+  }, [])
 
   return (
     <main>
@@ -29,6 +41,13 @@ export default function App() {
         <h1>SafePay</h1>
         <p className="muted">Prototype. Dummy money and made-up data.</p>
       </header>
+
+      {error && (
+        <section className="card">
+          <p>{error}</p>
+          <button onClick={refresh}>Try again</button>
+        </section>
+      )}
 
       {!consent ? (
         <SignUp onDone={setConsent} />
@@ -43,20 +62,15 @@ export default function App() {
           </nav>
           {/* Pay stays mounted (only hidden) so a half-done check survives a tab switch */}
           <div hidden={tab !== 'Pay'}>
-            <Pay
-              balance={balance}
-              consent={consent}
-              settings={settings}
-              frozen={frozen}
-              onRecord={record}
-              onFreeze={() => setFrozen(true)}
-              onReset={() => setFrozen(false)}
-            />
+            {bank && <Pay bank={bank} consent={consent} settings={settings} onRefresh={refresh} />}
           </div>
           {tab === 'Settings' && (
-            <Settings settings={settings} onChange={setSettings} consent={consent} onConsent={setConsent} />
+            <>
+              <Settings settings={settings} onChange={setSettings} consent={consent} onConsent={setConsent} />
+              {bank && <TravelMode travel={bank.travel} onRefresh={refresh} />}
+            </>
           )}
-          {tab === 'Dashboard' && <Dashboard log={log} />}
+          {tab === 'Dashboard' && bank && <Dashboard counts={bank.counts} payments={bank.payments} />}
           {tab === 'Test lab' && <TestLab />}
         </>
       )}

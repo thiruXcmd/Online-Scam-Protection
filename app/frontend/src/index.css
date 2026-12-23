@@ -90,14 +90,24 @@ button.link {
 .notice { border-left: 3px solid var(--accent); padding: 4px 12px; margin: 8px 0; }
 .message { border-top: 1px solid var(--line); padding: 12px 0; }
 
-.tiles { margin-bottom: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
-.tile { margin-bottom: 0; }
+.tiles { margin-bottom: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+.tile { margin-bottom: 0; padding: 12px; }
+.tile .muted { font-size: 0.85rem; }
 .big { font-size: 1.8rem; margin: 0; }
 
 /* Chart: each column is as tall as the plot; the bar grows from the baseline. */
-.chart { display: flex; gap: 2px; height: 160px; margin: 40px 0 28px; border-bottom: 1px solid var(--line); }
+.chart { position: relative; display: flex; gap: 2px; height: 160px; margin: 40px 0 28px; border-bottom: 1px solid var(--line); }
 .column { flex: 1; position: relative; display: flex; align-items: flex-end; justify-content: center; }
 .bar { width: 60%; max-width: 32px; background: var(--bar); border-radius: 4px 4px 0 0; }
+.gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.75rem;
+  color: var(--muted);
+  pointer-events: none;
+}
 .day { position: absolute; bottom: -24px; font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
 .tip {
   display: none;
@@ -111,9 +121,14 @@ button.link {
   border-radius: 4px;
 }
 .column:hover .tip, .column:focus .tip { display: block; }
-.column:first-child .tip { left: 0; }
-.column:last-child .tip { right: 0; }
+.column:nth-child(-n + 5) .tip { left: 0; }
+.column:nth-last-child(-n + 3) .tip { right: 0; }
+.column:nth-last-child(-n + 3) .tip { left: auto; }
+.tip { z-index: 1; }
+@media (max-width: 640px) { .column:nth-child(even) .day { display: none; } }
 
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 th, td { white-space: nowrap; text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); }
+.number { text-align: right; font-variant-numeric: tabular-nums; }
+.receiver { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }

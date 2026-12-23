@@ -7,6 +7,7 @@ E5-S2: The backend. The React app talks to the Python modules through these addr
   POST /api/verify              one typed code or PIN
   POST /api/it-was-me, /api/it-wasnt-me, /api/cancel    answers for a waiting payment
   POST /api/reset-account       new password and PIN after a freeze
+  POST /api/travel-mode         set or clear the travel dates
   GET  /api/dashboard           counts and the decision log
 
 It only passes data along: the payment steps are in app/bank.py, the checks in phishing/, fraud/
@@ -24,13 +25,14 @@ from datetime import datetime, timedelta
 from flask import Flask, jsonify, request
 
 from app.bank import DemoBank
+from app.decision_log import DecisionLog
 from fraud.predict import predict
 from phishing.predict import check_link
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024   # refuse huge uploads
 
-bank = DemoBank(datetime.now())
+bank = None   # made at the bottom, when the server really starts, so tests never touch the saved log
 lock = threading.Lock()   # one payment step at a time, so money cannot be spent twice
 
 
@@ -116,6 +118,13 @@ def reset_account():
         return jsonify(bank.reset(data.get("password", ""), data.get("pin", "")))
 
 
+@app.post("/api/travel-mode")
+def travel_mode():
+    data = body()
+    with lock:
+        return jsonify(bank.set_travel(data.get("from"), data.get("to"), datetime.now()))
+
+
 @app.get("/api/dashboard")
 def dashboard():
     with lock:
@@ -123,4 +132,5 @@ def dashboard():
 
 
 if __name__ == "__main__":
+    bank = DemoBank(datetime.now(), DecisionLog())
     app.run(host="127.0.0.1", port=5000)

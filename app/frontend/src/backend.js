@@ -1,13 +1,8 @@
-// Calls to the real Python backend (app/server.py). api.js is still the fake one
-// used by the payment screens; this file is the real one.
-export async function send(path, body) {
-  const headers = { 'X-Demo': '1' } // the backend refuses POSTs without it
-  const isJson = body && !(body instanceof Blob) && !(body instanceof FormData)
-  if (isJson) headers['Content-Type'] = 'application/json'
-
+// Calls to the Python backend (app/server.py). Every screen uses this file.
+async function call(path, options) {
   let response
   try {
-    response = await fetch(`/api/${path}`, { method: 'POST', headers, body: isJson ? JSON.stringify(body) : body })
+    response = await fetch(`/api/${path}`, options)
   } catch {
     throw new Error('Cannot reach the app.')
   }
@@ -16,4 +11,18 @@ export async function send(path, body) {
     throw new Error(data?.message ?? 'The Python backend is not answering. Start it: python -m app.server')
   }
   return data
+}
+
+// Ask for data, for example get('dashboard').
+export function get(path) {
+  return call(path)
+}
+
+// Send data, for example send('decide', { amount: 500, ... }).
+export function send(path, body) {
+  return call(path, {
+    method: 'POST',
+    headers: { 'X-Demo': '1', 'Content-Type': 'application/json' }, // refused without X-Demo
+    body: JSON.stringify(body),
+  })
 }

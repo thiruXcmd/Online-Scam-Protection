@@ -1,6 +1,7 @@
 // A small inbox to show the link scanner. Links are plain text and buttons,
 // never real <a> links, so nothing is ever visited.
 import { useState } from 'react'
+import { send } from '../backend'
 import { MESSAGES } from '../dummyData'
 
 const RESULT = {
@@ -10,12 +11,26 @@ const RESULT = {
 }
 
 export default function Messages({ protect, onWarnedOpen }) {
+  // The last tapped message: { id, text, action }. "action" is the scanner's answer.
   const [tapped, setTapped] = useState(null)
-  const [continued, setContinued] = useState(false)
 
-  function tap(message) {
-    setTapped(message.id)
-    setContinued(false)
+  async function tap({ id, link }) {
+    if (!protect) return setTapped({ id, text: 'Opened without scanning (simulated).' })
+    setTapped({ id, text: 'Scanning...' })
+    let result
+    try {
+      const { action, reasons } = await send('check-url', { url: link })
+      result = { id, action, text: [RESULT[action], ...reasons].join(' - ') }
+    } catch (problem) {
+      result = { id, text: `Not opened, the link could not be scanned. ${problem.message}` }
+    }
+    // Ignore the answer if the user has tapped another message meanwhile.
+    setTapped((now) => (now.id === id ? result : now))
+  }
+
+  function openAnyway({ id, link }) {
+    setTapped({ id, text: 'Opened (simulated). Your next payment will be checked harder.' })
+    onWarnedOpen(link)
   }
 
   return (
@@ -32,22 +47,14 @@ export default function Messages({ protect, onWarnedOpen }) {
           <button className="link" onClick={() => tap(m)}>
             {m.link}
           </button>
-          {tapped === m.id && !protect && <p className="notice">Opened without scanning (simulated).</p>}
-          {tapped === m.id && protect && (
+          {tapped?.id === m.id && (
             <div className="notice">
-              <p>{RESULT[m.verdict]}</p>
-              {m.verdict === 'warn' && !continued && (
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    setContinued(true)
-                    onWarnedOpen()
-                  }}
-                >
+              <p>{tapped.text}</p>
+              {tapped.action === 'warn' && (
+                <button className="secondary" onClick={() => openAnyway(m)}>
                   Open anyway
                 </button>
               )}
-              {continued && <p>Opened (simulated). Your next payment will be checked harder.</p>}
             </div>
           )}
         </div>

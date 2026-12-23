@@ -1,77 +1,73 @@
-// Payment screen. "stage" decides what is shown: the form, a one-time code,
-// the blocked screen, or the result.
+// Payment screen. It decides nothing itself: the backend answers every step, and this
+// file only shows the screen that fits the answer.
 import { useState } from 'react'
-import { decide } from '../api'
-import { CITIES, KNOWN_RECEIVERS } from '../dummyData'
-import Messages from './Messages'
-import OtpForm from './OtpForm'
+import { send } from '../backend'
+import { CITIES, DEVICES, KNOWN_RECEIVERS } from '../dummyData'
 import Blocked from './Blocked'
+import Messages from './Messages'
+import ResetForm from './ResetForm'
+import VerifyForm from './VerifyForm'
 
-export default function Pay({ balance, consent, settings, frozen, onRecord, onFreeze, onReset }) {
+export default function Pay({ bank, consent, settings, onRefresh }) {
   const [receiver, setReceiver] = useState(KNOWN_RECEIVERS[0])
-  const [amount, setAmount] = useState('500')
+  const [amount, setAmount] = useState('5000')
   const [city, setCity] = useState(CITIES[0])
-  const [fromWarnedLink, setFromWarnedLink] = useState(false)
-  const [stage, setStage] = useState('form') // form | otp | blocked | done
-  const [payment, setPayment] = useState(null)
-  const [message, setMessage] = useState('')
+  const [device, setDevice] = useState(DEVICES[0].id)
+  const [warnedLink, setWarnedLink] = useState(null) // a link the user opened despite the warning
+  // The backend's last answer about the current payment. null shows the empty form.
+  // After a page reload we continue with the payment that was still waiting.
+  const [payment, setPayment] = useState(bank.open_payment)
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false) // true while waiting, so a double click cannot send twice
 
-  async function submit(event) {
-    event.preventDefault()
-    const value = Number(amount)
-    if (!receiver.trim()) return setError('Enter a receiver.')
-    if (!(value > 0)) return setError('Enter an amount above zero.')
-    if (value > balance) return setError('Not enough dummy balance.')
+  // Send one step to the backend and show its answer.
+  async function step(path, body) {
+    setBusy(true)
     setError('')
-
-    const now = new Date()
-    const request = {
-      receiver: receiver.trim(),
-      amount: value,
-      // Location is only sent if the user agreed to it.
-      city: consent.location ? city : 'Chennai',
-      date: now.toLocaleDateString('en-CA'), // YYYY-MM-DD, same format as the date inputs
-      fromWarnedLink,
+    try {
+      const reply = await send(path, body)
+      setPayment(reply)
+      // Cancelling does not clear the link, or the harder check could be skipped that way.
+      if (reply.status === 'approved') setWarnedLink(null)
+      await onRefresh()
+    } catch (problem) {
+      setError(problem.message)
+      // Go back to what the backend knows, for example after it was restarted.
+      const state = await onRefresh()
+      if (state) setPayment(state.open_payment)
     }
-    const result = await decide(request, settings)
-    const next = { ...request, ...result, day: now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }
-    setPayment(next)
-    if (result.action === 'approve') finish(next, 'Approved')
-    else setStage(result.action === 'otp' ? 'otp' : 'blocked')
+    setBusy(false)
   }
 
-  // Save the outcome and show it.
-  function finish(current, outcome) {
-    onRecord({ day: current.day, receiver: current.receiver, amount: current.amount, risk: current.risk, outcome })
-    setMessage(outcome)
-    setStage('done')
-    setFromWarnedLink(false)
+  function submit(event) {
+    event.preventDefault()
+    step('decide', {
+      receiver,
+      amount,
+      device,
+      // Location is only sent if the user agreed to it. The backend adds the time and travel mode itself.
+      city: consent.location ? city : null,
+      openedLink: warnedLink,
+    })
   }
 
-  if (frozen) {
+  if (bank.frozen) {
     return (
-      <section className="card">
-        <h2>Account frozen</h2>
-        <p>You told us a payment was not yours. Reset your password and PIN before paying again.</p>
-        <button
-          onClick={() => {
-            onReset()
-            setStage('form')
-          }}
-        >
-          Reset my password and PIN (simulated)
-        </button>
-      </section>
+      <ResetForm
+        onDone={async () => {
+          await onRefresh()
+          setPayment(null)
+        }}
+      />
     )
   }
 
-  if (stage === 'form') {
+  if (!payment) {
     return (
       <>
         <form className="card" onSubmit={submit}>
           <h2>Pay</h2>
-          <p className="muted">Balance: Rs {balance.toLocaleString('en-IN')} (dummy)</p>
+          <p className="muted">Balance: Rs {bank.balance.toLocaleString('en-IN')} (dummy)</p>
           <label>
             Receiver
             <input value={receiver} onChange={(e) => setReceiver(e.target.value)} list="receivers" />
@@ -85,6 +81,16 @@ export default function Pay({ balance, consent, settings, frozen, onRecord, onFr
             Amount (Rs)
             <input type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </label>
+          <label>
+            Simulated device
+            <select value={device} onChange={(e) => setDevice(e.target.value)}>
+              {DEVICES.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
           {consent.location && (
             <label>
               Simulated location
@@ -95,48 +101,67 @@ export default function Pay({ balance, consent, settings, frozen, onRecord, onFr
               </select>
             </label>
           )}
-          {fromWarnedLink && <p className="notice">This payment follows a warned link, so it is checked harder.</p>}
+          {bank.travel.active && <p className="notice">Travel mode is on until {bank.travel.to}.</p>}
+          {warnedLink && <p className="notice">This payment follows a warned link, so it is checked harder.</p>}
           {error && <p className="notice">{error}</p>}
-          <button>Pay</button>
+          <button disabled={busy}>{busy ? 'Checking...' : 'Pay'}</button>
         </form>
-        <Messages protect={settings.activeProtection} onWarnedOpen={() => setFromWarnedLink(true)} />
+        <Messages protect={settings.activeProtection} onWarnedOpen={setWarnedLink} />
       </>
     )
   }
 
+  const id = payment.id
+  const waiting = payment.status === 'waiting'
+  // Only the simulated messages that belong to this payment. Missing after a page reload.
+  const messages = (payment.inbox ?? []).filter((m) => m.time >= payment.time)
+
   return (
     <section className="card">
       <p className="muted">
-        Rs {payment.amount.toLocaleString('en-IN')} to {payment.receiver}. Risk score {payment.risk.toFixed(2)}
-        {payment.reasons.length > 0 && `: ${payment.reasons.join(', ').toLowerCase()}`}.
+        Rs {payment.amount.toLocaleString('en-IN')} to {payment.receiver}. Risk score {payment.risk.toFixed(2)}:{' '}
+        {payment.reason.toLowerCase()}. (Shown for the demo; a real app would hide this from a thief.)
       </p>
-      {stage !== 'done' && <p className="notice">Simulated SMS: a payment on your account is being checked.</p>}
+      {waiting &&
+        messages.map((m, i) => (
+          <p key={i} className="notice">
+            {m.channel}: {m.text}
+          </p>
+        ))}
 
-      {stage === 'otp' && (
-        <>
-          <h2>Check it is you</h2>
-          <OtpForm
-            onPass={() => finish(payment, 'Approved after one-time code')}
-            onFail={() => finish(payment, 'Held after wrong code')}
-          />
-        </>
+      {waiting && !payment.step && (
+        <Blocked busy={busy} onMe={() => step('it-was-me', { id })} />
       )}
-      {stage === 'blocked' && (
-        <Blocked
-          onConfirmed={() => finish(payment, 'Approved after "It was me"')}
-          onDenied={() => {
-            finish(payment, 'Blocked, account frozen')
-            onFreeze()
-          }}
-          onClose={() => finish(payment, 'Blocked')}
+      {waiting && payment.step && (
+        // The key gives an empty box for every new step and try.
+        <VerifyForm
+          key={`${payment.step}${payment.tries_left}`}
+          payment={payment}
+          busy={busy}
+          onAnswer={(answer) => step('verify', { id, answer })}
         />
       )}
-      {stage === 'done' && (
+      {waiting && (
+        <div className="row">
+          {payment.action === 'block' && (
+            <button className="danger" disabled={busy} onClick={() => step('it-wasnt-me', { id })}>
+              It wasn't me
+            </button>
+          )}
+          <button className="secondary" disabled={busy} onClick={() => step('cancel', { id })}>
+            Cancel payment
+          </button>
+        </div>
+      )}
+
+      {!waiting && (
         <>
-          <h2>{message}</h2>
-          <button onClick={() => setStage('form')}>New payment</button>
+          <h2>{payment.outcome}</h2>
+          {payment.status !== 'approved' && <p>{payment.message}</p>}
+          <button onClick={() => setPayment(null)}>New payment</button>
         </>
       )}
+      {error && <p className="notice">{error}</p>}
     </section>
   )
 }

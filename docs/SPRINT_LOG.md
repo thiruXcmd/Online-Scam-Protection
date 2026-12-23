@@ -68,7 +68,6 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
   - Why 0.96 to block, not the planned 0.7: at 0.7 only 9% of blocks would be fraud; 0.96 is the first limit tried where most are (53%; 47% at 0.95). Fraud from 0.3 to 0.96 still has to pass verification.
   - Why no blocks under 5 earlier payments: on validation 94 such blocks would be fraud and 254 genuine, so these are verified. The cost: real fraud on a new account only meets the one-time code.
   - Test split with the saved model (1,270,881 genuine, 1,643 fraud): genuine 93.76% approved, 6.17% verified, 0.07% blocked (911); fraud 5.4% approved (88 missed), 22.3% verified (367), 72.3% blocked (1,188).
-  - The Pay screen does not use this yet (E5-S1); it still has the fake scores.
 - **E4-S2 (warned link adds 0.2 to the score, WARNED_LINK_BOOST in engine/config.py):**
   - 0.2 was chosen by hand. No dataset links scam messages to payments, so it is not tuned and its effect on real scams is unknown.
   - What-if on the validation split, as if EVERY payment followed a warned link: genuine verified 5.80% to 14.28%, genuine blocked 0.06% to 0.72%; fraud approved 6.62% to 2.74%, fraud blocked 69.86% to 76.41%.
@@ -77,28 +76,51 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
   - The numbers were chosen by hand and are in engine/config.py.
   - The hold is for the user, not only the payment, so starting a new payment does not give new tries. The backend checks this before every payment (app/bank.py).
   - Limits: SMS and notification are only text. The PIN fallback helps when no SMS arrives, but a thief who knows the PIN can pass without the code. A scammer can also talk the user into giving the code.
-  - The Pay screen does not use this yet; there, one wrong code still holds the payment.
 - **E4-S4 (engine/blocked.py):** the question appears on the "Payment blocked" screen. "It was me" needs the one-time code AND the PIN (the PIN stands in for face until E3), then the payment is approved. "It wasn't me" freezes the account until a new password and PIN are set. Automated tests cover both.
   - "It wasn't me" also works while someone else is typing the code, because the owner and a thief may be on different devices.
-  - Outcomes go to a list in memory; saving them is E5-S5.
+  - Outcomes are saved in the decision log (E5-S5).
   - Limits: a thief with both the phone and the PIN can still confirm. The reset does not check who is asking; a real bank must. Sending the question to the owner's registered phone is not built.
-  - The Pay screen does not use this yet; there, "It was me" needs only the simulated code.
 - **E4-S5 (engine/notify.py):** one simulated SMS/push message for each verify or block decision, none for approved payments. No links, risk score or one-time code in the text. Automated tests done.
   - Limits: nothing is really sent. A receiver name could still contain misleading words (it is only cut to one line of 40 characters).
-  - The Pay screen does not use this yet; it shows its own fixed text.
-- **Done:** E4-S1, E4-S2, E4-S3, E4-S4, E4-S5 (engine code and tests; connecting them to the app is E5)
+- **Done:** E4-S1, E4-S2, E4-S3, E4-S4, E4-S5 (engine code and tests; connected to the app in E5-S1)
 - **Blocked:** (cleared) on 22 Dec 2026 Windows Smart App Control blocked TensorFlow, so DeepFace could not run; it was turned off on the development laptop.
 - **What I learned (for the viva):**
 
 ## Sprint 3 (Week 3): E5 Web app + dashboard, E6 Extras, E7 Testing + report
 - **Goal:**
-- **Stories picked:** E5-S0 (React mock-up with dummy data)
+- **Stories picked:** E5-S0 (React mock-up with dummy data), E5-S2 (API endpoints), E5-S1 (demo payment page), E5-S5 (saved decision log), E5-S4 (dashboard), E6-S1 (travel mode), E6-S4 (delete old location data), E6-S3 (Active Protection)
 - **E5-S0:** screens built (sign-up/consent, pay, messages with links, face check, blocked, settings, dashboard). All data, risk scores, link results, camera and SMS are simulated; no Python engine is connected. Clicked through in a browser on 22 Dec 2026.
 - **E5-S2 (app/server.py, app/bank.py):** endpoints for check-url, score-transaction, decide, verify, it-was-me, it-wasnt-me, cancel, reset-account and dashboard, each with a test. The face endpoints wait for E3. A decision takes about 20 to 100 ms once the models are loaded (first use of the link scanner: 1.3 s).
   - Cancelling after a wrong code or PIN starts the hold, otherwise a thief could cancel and pay again for new tries.
-  - Everything is in memory: a restart clears payments, holds and freezes. Saving is E5-S5. The Pay screen still uses fake scores (E5-S1).
+  - The balance, holds and freezes are only in memory, so a restart clears them. Payments are saved since E5-S5.
   - The simulated code is sent back to the app so the demo can show it; a real bank must never do that.
   - Testing this story showed two mistakes in the simulated data of E1. Both are fixed and the model is retrained (see Sprint 1). The demo user now has 30 made-up earlier payments, one a day.
-- **Done:**
+- **E5-S1 (app/frontend/src/components/Pay.jsx):** the Pay screen uses the real backend; the fake scores (api.js) are deleted. Clicked through in a browser on 23 Dec 2026: approve, code, block, "It was me", "It wasn't me" with reset, hold, page reload, backend not answering.
+  - The app sends receiver, amount, device, city (only with consent) and the opened warned link. The backend adds the time itself, because a time sent by the app could be faked.
+  - The inbox messages now ask the real link scanner, so the screen and the engine agree. The made-up "safe" link was rated "warn" (0.447), a false alarm, so that message now has a Wikipedia link.
+  - The dashboard shows the real payments from the backend instead of made-up ones.
+  - Limits: device and city are chosen in the form to simulate them. The code, PIN and risk score are on screen only for the demo. A payment from a new phone was blocked in nearly every combination tried, which would annoy real users who change phones.
+- **E5-S5 (app/decision_log.py):** every decision is one row in a SQLite file, data/decisions.db (not in Git): link result, risk score, action, flags, face result (empty until E3), outcome and times. Automated tests done; also checked with the real server and a restart on 23 Dec 2026.
+  - The row is written before any money moves, so no payment can happen without a log row. One decision took 58 ms including the log (single measurement).
+  - Location is stored only as yes/no flags (away from home, new city, new country, impossible travel), never the city or coordinates. Without consent these are empty, not "no".
+  - After a restart, payments that were still waiting are marked as cancelled.
+  - Limits: the file is not encrypted and anyone using this computer could change it. An outcome is not proof of fraud (an approved payment can be an unreported fraud), so retraining needs care, and the exact distances the model uses are missing on purpose. Rows are never deleted; only their location flags are (E6-S4).
+- **E5-S4 (Dashboard.jsx, RiskChart.jsx, DecisionTable.jsx in app/frontend/src/components/):** reads the saved log. Shows counts (approved at once, asked for a check, blocked, false positives), the average risk per day for the last 14 days, and the log with a filter, link result and warning signs. Checked in a browser on 23 Dec 2026 with a temporary log of made-up rows (light, dark and phone width).
+  - Days without payments stay empty in the chart, so the time axis is honest.
+  - Limits: "false positive" only counts blocked payments confirmed with "It was me", code and PIN. Genuine payments that needed a check, or were cancelled after a block, are not counted, and a thief with the phone and PIN would be counted wrongly. Missed frauds cannot be seen here. There is no admin login: anyone using the demo can open the dashboard.
+- **E6-S1 (app/bank.py, TravelMode.jsx, engine/measure_travel_mode.py):** the user sets the first and last day of a trip (60 days at most). The backend keeps the dates and checks them itself for every payment, so the app cannot simply claim "travelling". Tests done; tried in a browser on 23 Dec 2026 (Rs 5,000 from Dubai to a usual receiver: 0.94 without, 0.03 with travel mode, one example).
+  - Measured on the test split with the saved model (trips and locations SIMULATED): every payment away from home scored twice, only the travel mode feature changed.
+  - Benefit, 27,294 genuine payments: verified or blocked 1,407 (5.16%) without, 965 (3.54%) with, so 31% fewer false alarms. Blocks 38 to 6.
+  - Cost, 418 frauds, as if travel mode was on for all of them: approved 2 (0.5%) without, 18 (4.3%) with; blocked 380 (90.9%) to 334 (79.9%). In the simulation it was really on for 16 of the 418.
+  - Travel mode also excuses impossible jumps (Chennai, then Dubai an hour later). The simulated travellers change city instantly, without a flight, so the model learned that this is normal for them. That is a weakness of our simulated data.
+  - Limits: no PIN is asked to switch it on, so a thief with the unlocked phone could use it; any city counts, not only the destination; the dates are lost at a restart.
+- **E6-S4 (app/decision_log.py, app/bank.py):** location data older than 30 days (LOCATION_DAYS, chosen by hand) is deleted: the location and travel mode flags in the log, the cities of earlier payments in memory, and the dates of a finished trip. The rest of each log row stays. The consent text mentions the 30 days. Tests show that old rows are cleaned and newer ones are not.
+  - It runs when the backend starts, before every payment and whenever the app loads its data. While the backend is off nothing is deleted, so old data can stay on disk until the next start.
+  - The price of privacy: a city visited more than 30 days ago counts as new again. If every earlier city is deleted, "new city" and "impossible travel" cannot be judged; distance from home still works.
+  - Limits: receiver, amount and time are kept without an end date. Copies of the database file (backups) are not cleaned.
+- **E6-S3 (Settings.jsx, Messages.jsx):** the toggle and the scan on every tap came with E5-S1; this story checked them and added a warning in Settings while protection is off. Browser check on 23 Dec 2026: 3 taps gave 3 scans when on and 0 when off, no request left the app, and a link is not opened when the scanner does not answer.
+  - Limits: links in other apps are not seen. With protection off, a payment after a bad link is not checked harder, and a scammer could talk the user into turning it off. The setting goes back to on after a page reload.
+  - Even with protection on, a payment to a usual receiver after a warned link was approved (score 0.01 + 0.2 = 0.2, below 0.3).
+- **Done:** E5-S0, E5-S2 (without the face endpoints), E5-S1, E5-S5, E5-S4, E6-S1, E6-S4, E6-S3
 - **Blocked:**
 - **What I learned (for the viva):**

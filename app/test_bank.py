@@ -10,6 +10,7 @@ import pytest
 
 from app import server
 from app.bank import PIN, START_BALANCE, DemoBank
+from app.decision_log import DecisionLog
 from engine.config import CODE_TRIES, HOLD_MINUTES, PIN_TRIES
 
 HEADERS = {"X-Demo": "1"}
@@ -23,8 +24,8 @@ def risk():
 
 
 @pytest.fixture
-def bank(monkeypatch, risk):
-    fresh = DemoBank(datetime.now(), score=lambda payment, history, home: risk["score"],
+def bank(monkeypatch, risk, tmp_path):
+    fresh = DemoBank(datetime.now(), DecisionLog(tmp_path / "log.db"), score=lambda payment, history, home: risk["score"],
                      scan=lambda url: {"action": "warn" if "bad" in url else "open"})
     monkeypatch.setattr(server, "bank", fresh)
     return fresh
@@ -127,7 +128,7 @@ def test_warned_link_raises_the_risk(bank, risk):
 ])
 def test_bad_payment_is_refused(bank, wrong):
     pay(status=400, **wrong)
-    assert bank.payments == [] and bank.balance == START_BALANCE
+    assert bank.log.all() == [] and bank.balance == START_BALANCE
 
 
 def test_payment_works_without_location(bank):
@@ -139,11 +140,49 @@ def test_dashboard_lists_payments_but_no_secrets(bank, risk):
     pay()
     data = server.app.test_client().get("/api/dashboard").get_json()
     assert data["counts"]["payments"] == 1 and data["counts"]["waiting"] == 1
-    assert data["open_payment"]["id"] == 1
+    assert data["open_payment"]["id"] == 1 and data["open_payment"]["step"] == "code"
     assert bank.check.code not in str(data) and "pin" not in str(data).lower()
 
 
-def test_real_model_and_scanner_give_an_answer(monkeypatch):
-    monkeypatch.setattr(server, "bank", DemoBank(datetime.now()))
+def test_reload_continues_at_the_same_step(bank, risk):
+    def waiting():
+        return server.app.test_client().get("/api/dashboard").get_json()["open_payment"]
+
+    assert waiting() is None
+    risk["score"] = BLOCK
+    payment_id = pay()["id"]
+    assert waiting()["step"] is None                            # still at "was this you?"
+    reply = post("it-was-me", id=payment_id)
+    post("verify", id=payment_id, answer=sms_code(reply))
+    assert waiting()["step"] == "pin"
+
+
+def test_real_model_and_scanner_give_an_answer(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "bank", DemoBank(datetime.now(), DecisionLog(tmp_path / "log.db")))
     reply = pay(openedLink="http://192.0.2.10/demobank-login")
     assert 0 <= reply["risk"] <= 1 and reply["link"] in ("open", "warn", "block")
+
+
+def day(offset):
+    return (datetime.now() + timedelta(days=offset)).date().isoformat()
+
+
+@pytest.mark.parametrize("first, last, active", [(0, 0, True), (-3, 2, True), (1, 5, False)])
+def test_travel_mode_only_counts_on_the_chosen_days(bank, first, last, active):
+    assert post("travel-mode", **{"from": day(first), "to": day(last)})["active"] is active
+    pay(city="Delhi", travelMode=not active)                    # what the app claims is ignored
+    assert bank.log.all()[0]["travel_mode"] == int(active)
+
+
+def test_travel_mode_ends_by_itself_and_can_be_turned_off(bank):
+    post("travel-mode", **{"from": day(0), "to": day(1)})
+    assert bank.travelling(datetime.now() + timedelta(days=1))
+    assert not bank.travelling(datetime.now() + timedelta(days=2))
+    assert post("travel-mode")["from"] is None and not bank.travelling(datetime.now())
+
+
+@pytest.mark.parametrize("first, last", [(5, 1), (-5, -1), (0, 60)])
+def test_wrong_travel_dates_are_refused(bank, first, last):
+    post("travel-mode", 400, **{"from": day(first), "to": day(last)})
+    post("travel-mode", 400, **{"from": day(0), "to": "tomorrow"})
+    assert bank.trip is None
