@@ -11,7 +11,10 @@ opencv-contrib-python-headless==4.11.0.86  # needed by deepface. If no camera wi
 # A normal install would add a second, newer OpenCV that clashes with the one pinned above.
 sounddevice==0.5.6   # needed by mediapipe
 flatbuffers==25.12.19  # needed by mediapipe and tensorflow
-deepface==0.0.106       # pretrained FaceNet/ArcFace embeddings for face matching
+insightface==2.2        # face detection and embeddings (buffalo_l models: non-commercial research only)
+onnxruntime==1.32.0     # runs the InsightFace models
+protobuf<6              # insightface's onnx package would bring version 7, which tensorflow 2.19 cannot use
+deepface==0.0.106       # pretrained FaceNet embeddings, to compare with InsightFace
 tensorflow==2.19.1      # runs the DeepFace models
 tf-keras==2.19.0        # needed by deepface
 # PyTorch runs DeepFace's anti-spoofing model. For the smaller CPU-only build:

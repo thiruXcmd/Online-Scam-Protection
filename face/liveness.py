@@ -1,42 +1,51 @@
 """
 E3-S2: Liveness check, so that a photo or a replayed video is not accepted as a person.
 
-The user is asked to do two things, in a random order:
-  1. blink
-  2. turn their head to one side (left or right, chosen at random)
+Two checks, and both must pass:
+  Passive: InsightFace's liveness model looks at the picture and gives a score from 0 to 1
+           for "this is a real face, not a print or a screen". The user does nothing.
+  Active:  the user must do one action, chosen at random, within 8 seconds:
+           blink twice, turn left or turn right.
 
-A printed photo cannot blink. A recorded video can, but it does not know which side will
-be asked for, and turning the wrong way fails the check.
-
-Moving a photo can imitate both actions (tilting it squashes the eyes), so two more things
+Moving a photo can imitate the actions (tilting it squashes the eyes), so two more things
 are checked, using the fact that a photo is flat and a head is not:
   - while blinking, the face as a whole must not get shorter or taller
   - while turning, the nose tip must move differently from the eyes and mouth ("pop-out")
 
-MediaPipe Face Mesh (its "Face Landmarker") finds 478 points on the face. We use:
+Three pictures are kept in memory: before, during and after the action. The face must be the
+same person in all three, so nobody can do the action for a photo of someone else. The last
+one is also used for matching (face/verify.py), so it comes from the same live session.
+The slow InsightFace model runs on these three only, after the camera is off; running it on
+every picture would make the camera too slow to see a blink. No picture is saved.
+
+MediaPipe's Face Landmarker finds 478 points on the face. We use:
   - 6 points around each eye for the Eye Aspect Ratio (EAR): eye height / eye width.
     It drops sharply when the eye closes.
   - the nose tip and the two sides of the face, to see which way the head is turned.
 
-Run the webcam demo from the project root (Q cancels):
+Test it from the project root (Q cancels). Add an action to choose it yourself:
     venv\\Scripts\\python -m face.liveness
-For testing with a photo, this always asks for the head turn before the blink:
-    venv\\Scripts\\python -m face.liveness turn-first
-No picture is saved. The first run downloads the landmark model (about 4 MB) into data/.
+    venv\\Scripts\\python -m face.liveness blink        (or left, or right)
+The first run downloads the models.
 
-Limits: a video that happens to turn the correct way can pass (about 1 chance in 2), and a
-live deepfake can follow the instructions. A bent or curved photo may still pass. Poor light
-and glasses can cause false rejects.
+Limits: a recorded video has about 1 chance in 3 of showing the right action, and then only
+the passive check can stop it. A live deepfake can follow the instructions and may fool both.
+Poor light, glasses and cheap cameras can cause a real person to be rejected.
 """
 
+import os
 import random
 import sys
 import time
 import urllib.request
 from collections import namedtuple
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
+
+from face.config import LOOK_LIMIT, RETURN_LIMIT, SAME_FACE_THRESHOLD, TIME_LIMIT
+from face.embedder import FaceError, find_one_face, load_model, normalise
 
 MODEL_FILE = Path("data/models/face_landmarker.task")
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/"
@@ -55,7 +64,7 @@ FLAT_POINTS = [33, 133, 362, 263, 61, 291]
 #   tall: face height / eye width       flat, tip: positions of FLAT_POINTS and the nose tip
 Face = namedtuple("Face", "ear nose tall flat tip")
 
-# Settings. They are starting values; tune them after testing with real people.
+# Settings for the actions. They are starting values; tune them after testing with real people.
 CALIBRATION_FRAMES = 10    # frames used to learn how open this person's eyes normally are
 CLOSED_FRACTION = 0.60     # eyes count as closed below 60% of normal
 OPEN_FRACTION = 0.85       # and as open again above 85% of normal
@@ -66,13 +75,22 @@ MAX_TALL_CHANGE = 0.10     # a blink only counts if the face height changes less
 MIN_POPOUT = 0.07          # a turn only counts if the nose pops out at least this much
 TURN_FRAMES = 3            # ... for this many pictures in a row
 MAX_LOST_FRAMES = 10       # face missing for longer than this restarts the check
-TIME_LIMIT = 20            # seconds
+BLINKS_NEEDED = 2
 
 PROMPTS = {
-    "blink": "Please blink",
+    "blink": "Blink twice",
     "left": "Turn your head to your LEFT",
     "right": "Turn your head to your RIGHT",
 }
+
+
+# How a session ended. reason: ok, no_face, multiple_faces, not_live or challenge_failed.
+# embedding: from the last picture, only when the reason is "ok".
+Session = namedtuple("Session", "reason message live_score embedding", defaults=(None, None))
+
+
+class CameraError(Exception):
+    """The camera is missing, busy or stopped."""
 
 
 def eye_aspect_ratio(eye):
@@ -122,8 +140,7 @@ class LivenessCheck:
 
     def __init__(self, steps=None):
         if steps is None:
-            steps = ["blink", random.choice(["left", "right"])]
-            random.shuffle(steps)
+            steps = [random.choice(["blink", "left", "right"])]
         self.steps = list(steps)
         self.result = None
         self.reason = ""
@@ -139,6 +156,7 @@ class LivenessCheck:
         self.normal_ear = None
         self.normal_tall = None
         self.eyes_closed = False
+        self.blinks = 0
         self.front = None           # latest front view, to compare a turned head with
         self.turn_count = 0
         self.lost_frames = 0
@@ -154,6 +172,18 @@ class LivenessCheck:
         if self.normal_ear is None or (step != "blink" and self.front is None):
             return "Look straight at the camera"
         return PROMPTS[step]
+
+    @property
+    def progress(self):
+        """How close the user came, to explain a check that ran out of time."""
+        step = self.steps[min(self.done, len(self.steps) - 1)]
+        if step == "blink":
+            return (f"{self.blinks} of {BLINKS_NEEDED} blinks seen, eyes closed to "
+                    f"{self.lowest_ear:.0%} of normal (needs below {CLOSED_FRACTION:.0%})")
+        furthest, needed = ((self.nose_range[1], TURNED_LEFT) if step == "left"
+                            else (self.nose_range[0], TURNED_RIGHT))
+        return (f"nose position {furthest:.2f} (needs {needed}), "
+                f"nose pop-out {self.best_popout:.2f} (needs {MIN_POPOUT})")
 
     def fail(self, reason):
         self.result, self.reason = False, reason
@@ -193,7 +223,10 @@ class LivenessCheck:
             if ear < CLOSED_FRACTION * self.normal_ear:
                 self.eyes_closed = True
             elif self.eyes_closed and ear > OPEN_FRACTION * self.normal_ear:
-                self._next_step()   # closed and then opened again = one blink
+                self.eyes_closed = False    # closed and then opened again = one blink
+                self.blinks += 1
+                if self.blinks == BLINKS_NEEDED:
+                    self._next_step()
         elif facing_front:
             self.front = measurement  # a turn only counts if it starts from the front
             self.turn_count = 0
@@ -213,15 +246,35 @@ class LivenessCheck:
     def _next_step(self):
         self.done += 1
         self.eyes_closed = False
+        self.blinks = 0
         self.front = None
         self.turn_count = 0
         if self.done == len(self.steps):
             self.result = True
 
 
+@contextmanager
+def quiet():
+    """Hide the many INFO lines MediaPipe prints while it starts and stops.
+
+    They come from its C++ code, which writes straight to the error output (number 2), so we
+    point that at nothing for a moment. Real problems still arrive as Python errors.
+    """
+    sys.stderr.flush()
+    saved, nothing = os.dup(2), os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nothing, 2)
+    try:
+        yield
+    finally:
+        os.dup2(saved, 2)
+        os.close(saved)
+        os.close(nothing)
+
+
 def load_landmarker():
     """Create MediaPipe's face point finder, downloading its model file the first time."""
     # Imported here because it is slow and the tests of the logic above do not need it.
+    os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")   # only show warnings and errors
     from mediapipe.tasks.python import BaseOptions, vision
 
     if not MODEL_FILE.exists():
@@ -236,72 +289,162 @@ def load_landmarker():
         running_mode=vision.RunningMode.VIDEO,
         num_faces=2,   # so that a second face is noticed
     )
-    return vision.FaceLandmarker.create_from_options(options)
+    with quiet():
+        return vision.FaceLandmarker.create_from_options(options)
 
 
-def read_face(landmarker, frame, timestamp_ms):
-    """Measure one camera picture. Returns a Face, or None unless there is exactly one."""
+def read_faces(landmarker, frame, timestamp_ms):
+    """Measure one camera picture. Returns (number of faces, Face or None).
+
+    The Face is only given when there is exactly one.
+    """
     import mediapipe as mp
 
     rgb = np.ascontiguousarray(frame[:, :, ::-1])   # OpenCV is BGR, MediaPipe wants RGB
     image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
     faces = landmarker.detect_for_video(image, timestamp_ms).face_landmarks
     if len(faces) != 1:
-        return None
+        return len(faces), None
     height, width = frame.shape[:2]
     # The points come as fractions of the picture size, so turn them into pixels.
-    return measure([(p.x * width, p.y * height) for p in faces[0]])
+    return 1, measure([(p.x * width, p.y * height) for p in faces[0]])
 
 
-def run_webcam_check(steps=None):
-    """Run the challenge on the webcam. Returns (passed, message).
+def read_face(landmarker, frame, timestamp_ms):
+    """The same, but only the Face (or None)."""
+    return read_faces(landmarker, frame, timestamp_ms)[1]
 
-    `steps` is only given when testing; normally the order and side are random.
+
+def is_live(face):
+    """The passive check. `face` comes from InsightFace. A picture it cannot judge is not live."""
+    return face.liveness.status == "ok" and face.liveness.is_live is True
+
+
+def not_live_message(face):
+    """Tell the user what to do about a face that did not pass is_live()."""
+    if face.liveness.status != "ok":   # InsightFace needs some space around the face to judge it
+        return "Your face is too close or too near the edge. Move back and stay in the middle."
+    return "This does not look like a live face. Try better light and hold still."
+
+
+def judge_pictures(before, during, after, find=find_one_face):
+    """Check the three pictures of a session. `find` is only passed in by tests."""
+    try:
+        faces = [find(picture) for picture in (before, during, after)]
+    except FaceError as error:
+        return Session(error.reason, str(error))
+
+    # Passive check on the two pictures that look straight at the camera. The lower one counts.
+    front = [faces[0], faces[2]]
+    scores = [face.liveness.live_score for face in front]
+    live_score = None if None in scores else float(min(scores))
+    for face in front:
+        if not is_live(face):
+            return Session("not_live", not_live_message(face), live_score)
+
+    first, middle, last = [normalise(face.embedding) for face in faces]
+    # For lists of length 1, multiplying and adding up gives the cosine similarity.
+    if not min(first @ middle, first @ last) >= SAME_FACE_THRESHOLD:
+        return Session("challenge_failed", "The face changed during the check.", live_score)
+    return Session("ok", "Liveness passed", live_score, last)
+
+
+def show(frame, text):
+    """Show the camera picture to the user, mirrored, saying that the camera is on."""
+    import cv2
+
+    preview = cv2.flip(frame, 1)
+    for row, line in enumerate(["CAMERA ON - pictures are not saved. Q = cancel", text], start=1):
+        cv2.putText(preview, line, (10, 30 * row), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+    cv2.imshow("Face check", preview)
+
+
+def record_session(camera, landmarker, check):
+    """Guide the user through the check.
+
+    Returns the pictures (before, during, after), or a Session if it failed.
+    There are three stages, each with its own time limit:
+      look   : one face looks straight at the camera
+      action : the user does the action
+      return : the user looks straight again
     """
     import cv2
 
-    landmarker = load_landmarker()
-    camera = cv2.VideoCapture(0)
-    if not camera.isOpened():
-        return False, "No camera found."
-
-    check = LivenessCheck(steps)
+    stage, lost_frames, before, during = "look", 0, None, None
     start = time.monotonic()
+    deadline = start + LOOK_LIMIT
     timestamp_ms = -1
-    while check.result is None:
+    while True:
         ok, frame = camera.read()
         if not ok:
-            check.fail("The camera stopped sending pictures.")
-            break
-        elapsed = time.monotonic() - start
-        if elapsed > TIME_LIMIT:
-            check.fail(f"Time ran out while waiting for: {check.prompt}")
-            break
-
-        # Measure the picture as the camera sees it, but show it mirrored to the user.
+            raise CameraError("No picture from the camera. Is it connected and not in use?")
+        now = time.monotonic()
         # MediaPipe needs every time to be later than the one before.
-        timestamp_ms = max(int(elapsed * 1000), timestamp_ms + 1)
-        check.update(read_face(landmarker, frame, timestamp_ms))
-        preview = cv2.flip(frame, 1)
-        cv2.putText(preview, check.prompt, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
-        cv2.imshow("Liveness check", preview)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            check.fail("Cancelled.")
+        timestamp_ms = max(int((now - start) * 1000), timestamp_ms + 1)
+        count, face = read_faces(landmarker, frame, timestamp_ms)
+        lost_frames = 0 if face else lost_frames + 1
 
-    camera.release()
-    cv2.destroyAllWindows()
-    landmarker.close()
-    print(f"For tuning: eyes closed to {check.lowest_ear:.0%} of normal, "
-          f"nose pop-out {check.best_popout:.2f}, nose position "
-          f"{check.nose_range[0]:.2f} to {check.nose_range[1]:.2f} "
-          f"(a turn needs {TURNED_RIGHT} or {TURNED_LEFT})")
-    return check.result, check.prompt
+        # Once the action has started the face must stay in view, or it could be swapped.
+        if now > deadline or (stage != "look" and lost_frames > MAX_LOST_FRAMES):
+            if count > 1:
+                return Session("multiple_faces", "Only you should be in the picture.")
+            if count == 0:
+                return Session("no_face", "Your face was not in view.")
+            waiting_for = "Look straight at the camera" if stage == "return" else check.prompt
+            return Session("challenge_failed", f"Time ran out at: {waiting_for} ({check.progress})")
+
+        if stage == "look":
+            check.update(face)
+            if check.normal_ear is not None:
+                before, stage, deadline = frame, "action", now + TIME_LIMIT
+        elif stage == "action":
+            check.update(face)
+            if check.result is False:
+                return Session("challenge_failed", check.reason)
+            if check.result is True:
+                stage, deadline = "return", now + RETURN_LIMIT
+            elif face and check.turn_count <= 1:
+                during = frame   # for a turn: just as it starts to count, before a full side view
+        elif face and FRONT[0] <= face.nose <= FRONT[1] and face.ear > OPEN_FRACTION * check.normal_ear:
+            return before, during, frame
+
+        show(frame, "Look straight at the camera" if stage == "return" else check.prompt)
+        if cv2.waitKey(1) & 0xFF == ord("q"):
+            return Session("challenge_failed", "Cancelled.")
+
+
+def run_live_session(steps=None):
+    """The whole liveness check on the webcam. Returns a Session.
+
+    `steps` is only given when testing; normally the action is random.
+    """
+    import cv2
+
+    load_model()   # slow the first time, so do it before the camera is on
+    check = LivenessCheck(steps)
+    landmarker = load_landmarker()
+    camera = cv2.VideoCapture(0)
+    try:
+        outcome = record_session(camera, landmarker, check)
+    finally:   # runs whatever happens, so the camera is never left on
+        camera.release()
+        cv2.destroyAllWindows()
+        with quiet():
+            landmarker.close()
+    if isinstance(outcome, Session):
+        return outcome
+    return judge_pictures(*outcome)
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2 or (len(sys.argv) == 2 and sys.argv[1] not in PROMPTS):
+        sys.exit("Usage: python -m face.liveness [blink | left | right]")
     print("The camera will check that you are a live person. No picture is saved.")
-    steps = None
-    if "turn-first" in sys.argv:
-        steps = [random.choice(["left", "right"]), "blink"]
-    passed, message = run_webcam_check(steps)
-    print("PASS" if passed else "FAIL", "-", message)
+    try:
+        session = run_live_session(sys.argv[1:] or None)
+    except CameraError as error:
+        sys.exit(str(error))
+    print(f"{session.reason} - {session.message}")
+    print(f"live_score: {session.live_score}")
+
+

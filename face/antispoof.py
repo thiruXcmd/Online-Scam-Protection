@@ -12,7 +12,14 @@ Limits: it can be wrong both ways, especially in poor light, with another camera
 kind of screen or print unlike its training data. It does not say WHO the person is.
 """
 
-from face.enroll import DETECTOR   # also stops DeepFace's emoji from crashing the console
+import sys
+
+DETECTOR = "yunet"   # small, fast face finder
+
+# DeepFace prints emoji, which crashes a Windows console that cannot show them.
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="replace")
 
 
 def check_frames(frames):

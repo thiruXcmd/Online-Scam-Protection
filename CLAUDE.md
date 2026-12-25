@@ -22,7 +22,7 @@ phishing/ fraud/ face/ engine/ app/ (Python packages), data/ (not in Git), noteb
 - Store face embeddings only, never enrollment photos. The only photo kept is the disclosed security photo on high-risk blocks, for a limited time.
 - Location is opt-in and coarse, recorded only on app open and on payment (no background tracking).
 - Delete old location data after a short retention period.
-- Face data used for training/testing is self-collected with consent.
+- Face data used for testing is either self-collected with consent, or a public dataset whose licence allows it, with the source cited.
 
 ## Safety rules
 - Never open real phishing URLs. Treat them as text only (feature extraction, never fetch or visit).
