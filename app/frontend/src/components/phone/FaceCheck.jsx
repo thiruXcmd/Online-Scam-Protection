@@ -1,8 +1,8 @@
 // The face check of a waiting payment. The browser sends camera pictures one by one; the
 // backend says what to do next (blink, turn) and, at the end, what happens to the payment.
 import { useEffect, useRef, useState } from 'react'
-import { send } from '../backend'
-import { nextFrame, startCamera, stopCamera, takePicture } from '../camera'
+import { send } from '../../backend'
+import { nextFrame, startCamera, stopCamera, takePicture } from '../../camera'
 
 export default function FaceCheck({ payment, busy, onUpdate, onSkip }) {
   const video = useRef(null)
@@ -44,7 +44,7 @@ export default function FaceCheck({ payment, busy, onUpdate, onSkip }) {
       setPrompt(first)
       while (mine === run.current) {
         await nextFrame(element)
-        // Never keep the camera on when the user cannot see it (e.g. another tab of the app).
+        // Never keep the camera on when the user cannot see it (on small screens, the bank side).
         if (element.offsetParent === null) return stop()
         const reply = await send(`verify-face/${session}/picture`, await takePicture(element))
         if (mine !== run.current) return
@@ -64,18 +64,18 @@ export default function FaceCheck({ payment, busy, onUpdate, onSkip }) {
   const blocked = payment.action === 'block'
   return (
     <>
-      <h2>Check it is you</h2>
+      <h1>Check it is you</h1>
       <p>
         Start the camera, look straight at it and do what it asks. Your face is compared with the one you set up.
         No picture is saved.
       </p>
-      {payment.message && !running && <p className="notice">{payment.message}</p>}
-      <video ref={video} className="camera" muted playsInline hidden={!running} />
+      {payment.message && payment.message !== payment.reason && !running && <p className="notice">{payment.message}</p>}
       {prompt && (
         <p className="prompt" role="status">
           {prompt}
         </p>
       )}
+      <video ref={video} className="camera" muted playsInline hidden={!running} />
       {error && <p className="notice">{error}</p>}
       <div className="row">
         <button type="button" onClick={start} disabled={busy || running}>
@@ -83,7 +83,7 @@ export default function FaceCheck({ payment, busy, onUpdate, onSkip }) {
         </button>
         {!blocked && (
           <button type="button" className="secondary" onClick={onSkip} disabled={busy}>
-            Use a code and your PIN instead
+            Use a one-time code instead
           </button>
         )}
       </div>

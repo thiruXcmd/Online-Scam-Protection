@@ -65,7 +65,7 @@ def post(path, status=200, **data):
 
 
 def pay(status=200, **extra):
-    return post("decide", status, **{"amount": 1000, "receiver": "shop", "device": "my-phone",
+    return post("decide", status, **{"amount": 1000, "receiver": "shop", "device": "my-phone", "pin": PIN,
                                      "city": "Chennai", **extra})
 
 
@@ -89,7 +89,7 @@ def test_medium_risk_needs_the_code(bank, risk):
 def test_failing_everything_holds_the_user(bank, risk):
     risk["score"] = VERIFY
     payment_id = pay()["id"]
-    for _ in range(CODE_TRIES + PIN_TRIES):
+    for _ in range(CODE_TRIES):
         reply = post("verify", id=payment_id, answer="wrong")
     assert reply["status"] == "held" and reply["balance"] == START_BALANCE
     risk["score"] = APPROVE
@@ -98,15 +98,14 @@ def test_failing_everything_holds_the_user(bank, risk):
     assert pay()["status"] == "approved"
 
 
-def test_blocked_it_was_me_needs_code_and_pin(bank, risk):
+def test_blocked_it_was_me_needs_the_code(bank, risk):
     risk["score"] = BLOCK
     reply = pay()
     assert reply["action"] == "block" and reply["step"] is None
     post("verify", 400, id=reply["id"], answer="123456")        # must press "It was me" first
     reply = post("it-was-me", id=reply["id"])
-    reply = post("verify", id=reply["id"], answer=sms_code(reply))
-    assert reply["step"] == "pin" and reply["status"] == "waiting"
-    assert post("verify", id=reply["id"], answer=PIN)["status"] == "approved"
+    assert reply["step"] == "code" and reply["balance"] == START_BALANCE
+    assert post("verify", id=reply["id"], answer=sms_code(reply))["status"] == "approved"
     counts = server.app.test_client().get("/api/dashboard").get_json()["counts"]
     assert counts["false_positives"] == 1
 
@@ -118,7 +117,27 @@ def test_it_wasnt_me_freezes_until_the_reset(bank, risk):
     assert "frozen" in pay(status=400)["message"]
     post("reset-account", 400, password="new-password", pin=PIN)   # the old PIN is refused
     post("reset-account", password="new-password", pin="7306")
-    assert pay()["status"] == "approved"
+    assert pay(pin="7306")["status"] == "approved"
+
+
+def test_every_payment_needs_the_pin_and_guessing_leads_to_a_hold(bank):
+    assert "Tries left: 2" in pay(status=400, pin="0000")["message"]
+    pay(status=400, pin=None)
+    assert "on hold" in pay(status=400, pin="1111")["message"]
+    assert "on hold" in pay(status=400)["message"]              # not even with the right PIN now
+    assert bank.log.all() == [] and bank.balance == START_BALANCE
+
+
+def test_a_right_pin_clears_the_wrong_ones(bank):
+    for _ in range(PIN_TRIES):
+        pay(status=400, pin="0000")
+        assert pay()["status"] == "approved"
+
+
+def test_balance_needs_the_pin(bank):
+    assert post("balance", pin=PIN)["balance"] == START_BALANCE
+    post("balance", 400, pin="0000")
+    assert "balance" not in server.app.test_client().get("/api/dashboard").get_json()
 
 
 def test_cancel_is_free_but_not_after_a_wrong_answer(bank, risk):
@@ -179,9 +198,8 @@ def test_reload_continues_at_the_same_step(bank, risk):
     risk["score"] = BLOCK
     payment_id = pay()["id"]
     assert waiting()["step"] is None                            # still at "was this you?"
-    reply = post("it-was-me", id=payment_id)
-    post("verify", id=payment_id, answer=sms_code(reply))
-    assert waiting()["step"] == "pin"
+    post("it-was-me", id=payment_id)
+    assert waiting()["step"] == "code"
 
 
 def test_real_model_and_scanner_give_an_answer(monkeypatch, tmp_path):
@@ -251,7 +269,7 @@ def test_face_pass_approves_a_medium_risk_payment(bank, risk, enrolled):
     assert bank.log.all()[0]["face_result"] == "ok"
 
 
-def test_face_fails_then_code_and_pin_are_needed(bank, risk, enrolled):
+def test_face_fails_then_the_code_is_needed(bank, risk, enrolled):
     risk["score"] = VERIFY
     payment_id = pay()["id"]
     reply = face_check(payment_id, "not_live")
@@ -260,21 +278,17 @@ def test_face_fails_then_code_and_pin_are_needed(bank, risk, enrolled):
         reply = face_check(payment_id, "no_match")
     assert reply["step"] == "code" and sms_code(reply) == bank.check.code
     assert bank.log.all()[0]["face_result"] == "not_live, no_match, no_match"
-    reply = post("verify", id=payment_id, answer=sms_code(reply))
-    assert reply["step"] == "pin" and reply["status"] == "waiting"
-    for _ in range(PIN_TRIES):
+    for _ in range(CODE_TRIES):
         reply = post("verify", id=payment_id, answer="wrong")
     assert reply["status"] == "held"
 
 
-def test_face_can_be_skipped_for_the_code_and_the_pin(bank, risk, enrolled):
+def test_face_can_be_skipped_for_the_code(bank, risk, enrolled):
     risk["score"] = VERIFY
     payment_id = pay()["id"]
     reply = post("verify-face/skip", id=payment_id)
     assert reply["step"] == "code"
-    reply = post("verify", id=payment_id, answer=sms_code(reply))
-    assert reply["step"] == "pin" and reply["balance"] == START_BALANCE   # no money has moved yet
-    assert post("verify", id=payment_id, answer=PIN)["status"] == "approved"
+    assert post("verify", id=payment_id, answer=sms_code(reply))["status"] == "approved"
     assert bank.log.all()[0]["face_result"] == "skipped"
 
 
@@ -360,7 +374,8 @@ def test_set_up_counts_only_good_pictures(bank):
 
 
 def test_changing_the_face_needs_the_pin_and_guessing_leads_to_a_hold(bank, enrolled):
-    post("delete-face", 400, pin="0000")
+    for _ in range(PIN_TRIES - 1):
+        post("delete-face", 400, pin="0000")
     assert "on hold" in post("enroll-face/start", 400, pin="0001")["message"]
     post("delete-face", 400, pin=PIN)                           # not even the right PIN now
     assert dashboard()["face_enrolled"] is True

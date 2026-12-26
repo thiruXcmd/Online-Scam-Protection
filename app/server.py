@@ -3,15 +3,18 @@ E5-S2: The backend. The React app talks to the Python modules through these addr
 
   POST /api/check-url           is this link safe?
   POST /api/score-transaction   the fraud model alone (Test lab tab)
-  POST /api/decide              a new payment: approve, verify or block
-  POST /api/verify              one typed code or PIN
+  POST /api/decide              a new payment (needs the PIN): approve, verify or block
+  POST /api/verify              one typed one-time code
   POST /api/verify-face/start, /api/verify-face/<session>/picture    the face check of a payment
-  POST /api/verify-face/skip    use the code and the PIN instead
+  POST /api/verify-face/skip    use the code instead
   POST /api/enroll-face/start, /api/enroll-face/<session>/picture    set up the face (needs the PIN)
   POST /api/delete-face         delete the face data (needs the PIN)
   POST /api/it-was-me, /api/it-wasnt-me, /api/cancel    answers for a waiting payment
   POST /api/reset-account       new password and PIN after a freeze
   POST /api/travel-mode         set or clear the travel dates
+  POST /api/balance             the balance (needs the PIN)
+  POST /api/scan-qr             read a QR code from a camera picture
+  GET  /api/qr?text=...         draw a QR code
   GET  /api/dashboard           counts and the decision log
 
 It only passes data along: the payment steps are in app/bank.py, the checks in phishing/, fraud/,
@@ -26,10 +29,11 @@ Limits: a demo for one person on this computer. No login, so do not put it on a 
 import threading
 from datetime import datetime, timedelta
 
-from flask import Flask, jsonify, request
+from flask import Flask, Response, jsonify, request
 
 from app.bank import DemoBank
 from app.decision_log import DecisionLog
+from app.qr import make_qr, read_qr, understand
 from face.embedder import load_model
 from face.web_check import to_picture
 from fraud.predict import predict
@@ -171,6 +175,31 @@ def travel_mode():
     data = body()
     with lock:
         return jsonify(bank.set_travel(data.get("from"), data.get("to"), datetime.now()))
+
+
+@app.post("/api/balance")
+def balance():
+    with lock:
+        return jsonify(bank.show_balance(body().get("pin", ""), datetime.now()))
+
+
+@app.post("/api/scan-qr")
+def scan_qr():
+    text = read_qr(to_picture(request.get_data()))
+    if not text:
+        return jsonify(kind="none")
+    found = understand(text)
+    if found["kind"] == "link":            # a link in a QR code is checked like any other link
+        found.update(check_link(found["url"]))
+    return jsonify(found)
+
+
+@app.get("/api/qr")
+def draw_qr():
+    text = request.args.get("text", "")
+    if not 0 < len(text) <= 300:
+        raise ValueError("Give a text of 1 to 300 characters.")
+    return Response(make_qr(text), mimetype="image/png")
 
 
 @app.get("/api/dashboard")

@@ -130,6 +130,14 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
   - Tested: automated tests, and a browser with a simulated camera. NOT yet tried with a live person in the browser, and there is still no measured liveness error rate.
   - Limits: a user without a face set up can still pass a medium-risk payment with the code alone. A thief with the unlocked phone who also knows the PIN can skip or replace the face. A virtual camera can feed in a prepared video.
   - Not built: the security photo (E6-S2) and its consent choice.
+- **App rebuilt as a phone-style payment app, 26 Dec 2026 (app/frontend/src/components/phone/ and bank/, app/qr.py):**
+  - Two halves: the phone shows only what a customer may see; the "bank side" shows risk score, warning signs, dashboard, test lab and the switches that simulate a new phone or another city.
+  - Way of a payment: person, amount, PIN, then the engine decides: paid, extra proof, or stopped. Also new: QR scan, own QR code, balance after the PIN, history, receipts with "Checked before paying".
+  - **Every payment now needs the PIN first**, as in real UPI apps. This replaces the earlier rule in this log: medium risk is now PIN + face, or PIN + code; blocked is PIN + face + code (without a face set up: PIN + code). The PIN is no longer a way around a wrong code. 3 wrong PINs start the hold.
+  - QR codes are really read (OpenCV). A web link inside a code goes to the link scanner and is never opened. The name in a code is shown as unproven, because anyone can print any name.
+  - The user's choices (sign-up done, location, Active Protection) are now kept in the browser, so a page reload does not reset them.
+  - Checked in a browser with a simulated camera and a pretend face result: approve, extra proof, block, freeze and reset, QR scan, light, dark and phone size.
+  - Limits: no login or app lock, no money can be received, the people and bills are made up, receipts are not proof of a real payment. A thief with the unlocked phone who knows the PIN still passes a medium-risk payment. Once a payment from a new phone is approved, that phone counts as known.
 - **Done:** E5-S0, E5-S2, E5-S3 (without the security photo consent), E5-S1, E5-S5, E5-S4, E6-S1, E6-S4, E6-S3
 - **Blocked:**
 - **What I learned (for the viva):**

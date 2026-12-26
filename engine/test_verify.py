@@ -115,3 +115,16 @@ def test_face_cannot_be_used_after_it_was_skipped(face):
     assert face.skip_face(NOW)["step"] == "code"
     with pytest.raises(ValueError):
         face.submit_face(True, "", NOW)
+
+
+# --- the PIN was already typed before the payment, as in the app ---
+
+def test_known_pin_is_not_asked_again():
+    check = Verification(generate_password_hash(PIN), NOW, face=True, pin_given=True)
+    assert check.skip_face(NOW)["message"] == "Enter the code we sent you."
+    assert check.submit(check.code, NOW)["step"] == "passed"
+
+
+def test_known_pin_is_no_way_around_a_wrong_code():
+    check = Verification(generate_password_hash(PIN), NOW, pin_given=True)
+    assert fail(check, CODE_TRIES)["step"] == "held"

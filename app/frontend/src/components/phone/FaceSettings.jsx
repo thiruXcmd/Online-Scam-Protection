@@ -1,6 +1,6 @@
-// Settings card: set up, replace or delete the face data. Every change needs the PIN.
+// Profile card: set up, replace or delete the face data. Every change needs the PIN.
 import { useState } from 'react'
-import { send } from '../backend'
+import { send } from '../../backend'
 import EnrollCamera from './EnrollCamera'
 import FaceConsent from './FaceConsent'
 
@@ -33,7 +33,7 @@ export default function FaceSettings({ enrolled, onRefresh }) {
       <p>
         {enrolled
           ? 'Your face is set up. Risky payments ask for a face check first.'
-          : 'Your face is not set up. Risky payments ask for a one-time code.'}
+          : 'Your face is not set up. Risky payments ask for a one-time code instead.'}
       </p>
       {message && (
         <p className="notice" role="status">

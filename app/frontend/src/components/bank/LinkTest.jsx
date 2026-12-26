@@ -1,6 +1,6 @@
 // Type a link and see what the phishing scanner says. The link is never opened.
 import { useState } from 'react'
-import { send } from '../backend'
+import { send } from '../../backend'
 
 export default function LinkTest() {
   const [url, setUrl] = useState('http://192.0.2.10/demobank-login')

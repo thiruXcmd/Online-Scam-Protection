@@ -1,5 +1,6 @@
 // The saved decision log as a table, newest first, with a filter.
 import { useState } from 'react'
+import { faceResult, signs, when } from '../../format'
 
 const MAX_ROWS = 50
 
@@ -11,30 +12,6 @@ const FILTERS = {
 }
 
 const DECISION = { approve: 'Approve', verify: 'Check', block: 'Block' }
-
-// Columns of the log that are 1 for "yes", with the words to show.
-const SIGNS = {
-  new_receiver: 'new receiver',
-  new_device: 'new device',
-  away_from_home: 'away from home',
-  new_city: 'new city',
-  new_country: 'new country',
-  impossible_travel: 'impossible travel',
-  travel_mode: 'travel mode on',
-}
-
-function signs(payment) {
-  const found = Object.keys(SIGNS).filter((name) => payment[name] === 1).map((name) => SIGNS[name])
-  // Without location the location signs are unknown, which is not the same as "none".
-  if (!payment.location_shared) found.push('location not shared')
-  else if (payment.new_city === null) found.push('location data deleted') // too old, see app/decision_log.py
-  return found.join(', ') || 'none'
-}
-
-// Results of the face checks of a payment, e.g. "not_live, ok" -> "not live, ok".
-function faceResult(payment) {
-  return payment.face_result?.replaceAll('_', ' ') ?? 'none'
-}
 
 export default function DecisionTable({ payments }) {
   const [filter, setFilter] = useState('All payments')
@@ -61,7 +38,7 @@ export default function DecisionTable({ payments }) {
               <tr>
                 <th>Time</th>
                 <th>Receiver</th>
-                <th className="number">Amount (Rs)</th>
+                <th className="number">Amount (₹)</th>
                 <th className="number">Risk</th>
                 <th>Decision</th>
                 <th>Outcome</th>
@@ -73,11 +50,7 @@ export default function DecisionTable({ payments }) {
             <tbody>
               {found.slice(0, MAX_ROWS).map((p) => (
                 <tr key={p.id}>
-                  <td>
-                    {new Date(p.time).toLocaleString('en-GB', {
-                      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-                    })}
-                  </td>
+                  <td>{when(p.time)}</td>
                   <td className="receiver">{p.receiver}</td>
                   <td className="number">{p.amount.toLocaleString('en-IN')}</td>
                   <td className="number">{p.risk.toFixed(2)}</td>

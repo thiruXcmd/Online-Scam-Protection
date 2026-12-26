@@ -1,7 +1,7 @@
 // Travel mode: the user gives the dates of a trip. The backend keeps them and checks for
 // every payment whether today is a travel day.
 import { useState } from 'react'
-import { send } from '../backend'
+import { send } from '../../backend'
 
 export default function TravelMode({ travel, onRefresh }) {
   const [from, setFrom] = useState(travel.from ?? '')

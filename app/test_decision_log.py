@@ -63,7 +63,7 @@ def test_log_survives_a_restart(bank, risk):
     first, second = after.log.all()
     assert first["outcome"] == "Approved"
     assert second["status"] == "cancelled" and "restarted" in second["outcome"]
-    new = after.pay({"amount": 10, "receiver": "shop"}, datetime.now())
+    new = after.pay({"amount": 10, "receiver": "shop", "pin": PIN}, datetime.now())
     assert new["id"] == 3                                      # ids go on, they are never reused
 
 
@@ -73,7 +73,7 @@ def test_no_payment_if_the_log_cannot_be_written(bank, monkeypatch):
     monkeypatch.setattr(bank.log, "add", broken)
     balance = bank.balance
     try:
-        bank.pay({"amount": 10, "receiver": "shop"}, datetime.now())
+        bank.pay({"amount": 10, "receiver": "shop", "pin": PIN}, datetime.now())
     except OSError:
         pass
     assert bank.balance == balance and bank.open is None
@@ -93,6 +93,5 @@ def test_dashboard_counts_come_from_the_saved_log(bank, risk):
     post("cancel", id=pay()["id"])                             # blocked and cancelled: no false positive
     reply = post("it-was-me", id=pay()["id"])
     post("verify", id=reply["id"], answer=sms_code(reply))
-    post("verify", id=reply["id"], answer=PIN)
     counts = server.app.test_client().get("/api/dashboard").get_json()["counts"]
     assert counts == {"payments": 4, "approve": 1, "verify": 1, "block": 2, "waiting": 0, "false_positives": 1}

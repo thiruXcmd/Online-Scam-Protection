@@ -2,8 +2,12 @@
 E4-S3: What happens when the engine answers "verify".
 
   face set up:      face check (3 tries). If it fails or is skipped (no camera): code AND PIN.
-  no face set up:   one-time code (3 tries). If it fails: PIN (2 tries).
+  no face set up:   one-time code (3 tries). If it fails: PIN (3 tries).
 
+The app asks for the PIN before EVERY payment (app/bank.py), so it says pin_given=True and the PIN is
+not asked a second time. What is left is short:
+  verify:           face, or the code if the face fails or is skipped
+  blocked payment:  face AND code; without a face set up, the code
 Running out of tries leads to a temporary hold (30 minutes). The user is never stuck: the hold ends
 by itself. Without the face, the code alone is not enough: a thief who holds the unlocked phone
 could skip the face and read the code on that same phone.
@@ -16,7 +20,8 @@ and running out of tries at either one leads to the hold:
 This file does not look at any face. The app runs the check (face/) and reports the result here.
 The numbers are in engine/config.py.
 
-LIMIT: a user who has not set up their face can still pass a "verify" payment with the code alone.
+LIMIT: a thief who has the unlocked phone AND knows the PIN gets through a "verify" payment, because
+the code arrives on that same phone. Only blocked payments insist on the face, if it is set up.
 
 How the app uses it:
     check = Verification(pin_hash, now, face=True)
@@ -44,10 +49,11 @@ from engine.config import CODE_MINUTES, CODE_TRIES, FACE_TRIES, HOLD_MINUTES, PI
 class Verification:
     """Remembers how far one user is in one verification."""
 
-    def __init__(self, pin_hash, now, need_both=False, face=False):
+    def __init__(self, pin_hash, now, need_both=False, face=False, pin_given=False):
         self.pin_hash = pin_hash      # a hash: the PIN itself is never stored
         self.need_both = need_both    # True: two proofs are needed, and no step can be skipped
         self.face_passed = False
+        self.pin_given = pin_given    # True: the right PIN was already typed for this payment
         self.failed = 0               # wrong answers so far, in all steps
         self.held_until = None
         self.code = None              # made when the code step starts
@@ -90,7 +96,10 @@ class Verification:
         if self.need_both:
             raise ValueError("A blocked payment needs the face check.")
         self.replace_face(now)
-        return self.reply("Enter the code we sent you, then your PIN.")
+        return self.reply(self.code_text())
+
+    def code_text(self):
+        return "Enter the code we sent you." if self.pin_given else "Enter the code we sent you, then your PIN."
 
     def replace_face(self, now):
         """No face proof, so ask for two others: the code AND the PIN."""
@@ -104,7 +113,7 @@ class Verification:
 
         expired = self.step == "code" and now >= self.code_ends
         if not expired and self.is_right(answer):
-            if self.step == "code" and self.need_both and not self.face_passed:
+            if self.step == "code" and self.need_both and not (self.face_passed or self.pin_given):
                 self.step, self.tries_left = "pin", PIN_TRIES
                 return self.reply("The code is right. Now enter your PIN too.")
             self.step, self.tries_left = "passed", 0
@@ -130,8 +139,8 @@ class Verification:
         """No tries left: go to the next way to prove it, if that is allowed, otherwise to a hold."""
         if self.step == "face" and not self.need_both:
             self.replace_face(now)
-            return self.reply("The face check did not work. Enter the code we sent you, then your PIN.")
-        if self.step == "code" and not self.need_both:
+            return self.reply(f"The face check did not work. {self.code_text()}")
+        if self.step == "code" and not self.need_both and not self.pin_given:
             self.step, self.tries_left = "pin", PIN_TRIES
             return self.reply("The code did not work. Enter your PIN instead.")
         self.start_hold(now)

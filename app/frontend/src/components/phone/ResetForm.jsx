@@ -1,6 +1,6 @@
 // Shown while the account is frozen: the user must set a new password and PIN.
 import { useState } from 'react'
-import { send } from '../backend'
+import { send } from '../../backend'
 
 export default function ResetForm({ onDone }) {
   const [password, setPassword] = useState('')
@@ -18,8 +18,8 @@ export default function ResetForm({ onDone }) {
   }
 
   return (
-    <form className="card" onSubmit={submit}>
-      <h2>Account frozen</h2>
+    <form className="screen" onSubmit={submit}>
+      <h1>Account frozen</h1>
       <p>You told us a payment was not yours. Set a new password and PIN before paying again.</p>
       <p className="muted">Demo only: do not type a password you really use.</p>
       <label>
@@ -37,7 +37,7 @@ export default function ResetForm({ onDone }) {
         />
       </label>
       {error && <p className="notice">{error}</p>}
-      <button>Save and unfreeze</button>
+      <button className="wide">Save and unfreeze</button>
     </form>
   )
 }

@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timedelta
 
-from app.bank import LOCATION_FIELDS, DemoBank
+from app.bank import LOCATION_FIELDS, PIN, DemoBank
 from app.decision_log import LOCATION_DAYS, LOCATION_FLAGS, DecisionLog
 from app.test_bank import bank, pay, risk   # noqa: F401
 from fraud.predict import features_for
@@ -28,7 +28,7 @@ def test_old_flags_are_deleted_and_the_rest_stays(bank):
 
 def test_newer_rows_keep_their_flags(bank):
     pay(city="Dubai")
-    bank.pay({"amount": 10, "receiver": "shop", "city": "Delhi"}, later(LOCATION_DAYS + 1))
+    bank.pay({"amount": 10, "receiver": "shop", "city": "Delhi", "pin": PIN}, later(LOCATION_DAYS + 1))
     old, new = bank.log.all()
     assert old["away_from_home"] is None and new["away_from_home"] == 1
     # Every earlier city is deleted by now, so nobody can say whether Delhi is new.

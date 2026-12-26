@@ -1,9 +1,8 @@
 // Face set-up: the PIN, then 5 good pictures. The backend checks each picture at once and turns
 // it into numbers. Only the encrypted average is saved, never a picture.
 import { useEffect, useRef, useState } from 'react'
-import { send } from '../backend'
-import { startCamera, stopCamera, takePicture } from '../camera'
-import { DEMO_PIN } from '../dummyData'
+import { send } from '../../backend'
+import { startCamera, stopCamera, takePicture } from '../../camera'
 
 export default function EnrollCamera({ onDone }) {
   const video = useRef(null)
@@ -23,6 +22,15 @@ export default function EnrollCamera({ onDone }) {
     stopCamera(video.current)
     setSetup(null)
   }
+
+  // Never keep the camera on when the user cannot see it (on small screens, the bank side).
+  useEffect(() => {
+    if (!setup) return
+    const timer = setInterval(() => {
+      if (video.current.offsetParent === null) close()
+    }, 300)
+    return () => clearInterval(timer)
+  }, [setup])
 
   async function open(event) {
     event.preventDefault()
@@ -88,7 +96,7 @@ export default function EnrollCamera({ onDone }) {
               required
             />
           </label>
-          <p className="muted">The demo PIN is {DEMO_PIN}, unless you changed it after a freeze.</p>
+          <p className="muted">Demo: the PIN is shown on the bank side.</p>
           <button disabled={busy}>I agree, turn the camera on</button>
         </form>
       )}

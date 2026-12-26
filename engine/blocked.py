@@ -57,12 +57,14 @@ class BlockedPayment:
         self.status = "waiting"   # waiting -> checking -> approved or held; or frozen
         self.check = None         # the Verification, once "It was me" is pressed
 
-    def it_was_me(self, now, face=False):
-        """Start the check. `face` = this user has set up their face. See engine/verify.py."""
+    def it_was_me(self, now, face=False, pin_given=False):
+        """Start the check. `face` = this user has set up their face. `pin_given` = the right PIN was
+        already typed for this payment. See engine/verify.py."""
         if self.status != "waiting" or self.account.frozen:
             raise ValueError("This payment cannot be confirmed any more.")
         self.status = "checking"
-        self.check = Verification(self.account.pin_hash, now, need_both=True, face=face)
+        self.check = Verification(self.account.pin_hash, now, need_both=True, face=face,
+                                  pin_given=pin_given)
 
     def submit(self, answer, now):
         """Check one typed answer. The payment goes through only when status becomes "approved"."""

@@ -22,11 +22,11 @@ export function takePicture(video) {
   return new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.9))
 }
 
-// Wait until the camera has a new picture, so the same one is never sent twice. A hidden video
-// gives no new pictures, so we stop waiting after a short time and the caller can check for that.
+// Wait until the camera has a new picture, so the same one is rarely sent twice. We never wait
+// longer than 40 ms: a hidden video announces no new pictures, and waiting long could miss a blink.
 export function nextFrame(video) {
   return new Promise((done) => {
     video.requestVideoFrameCallback(done)
-    setTimeout(done, 200)
+    setTimeout(done, 40)
   })
 }

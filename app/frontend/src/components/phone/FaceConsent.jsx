@@ -11,7 +11,7 @@ export default function FaceConsent() {
         Everything runs on this computer. One library (Google's MediaPipe, used for the blink and head-turn check)
         sends usage statistics to Google, but not your pictures.
       </li>
-      <li>You can delete your face data at any time in Settings.</li>
+      <li>You can delete your face data at any time in your profile.</li>
     </ul>
   )
 }

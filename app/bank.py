@@ -3,7 +3,7 @@ E5-S2: The pretend bank behind the demo app. It joins the modules for one paymen
 
   opened link -> phishing scanner \\
                                    -> decide() -> message -> face / code / PIN -> approved, held or frozen
-  payment     -> fraud model      /
+  PIN, payment -> fraud model     /
 
 ALL DATA HERE IS FAKE: one demo user, dummy money, made-up earlier payments and no real SMS.
 Every decision is saved (app/decision_log.py). The balance, holds and freezes are only in memory, so
@@ -22,7 +22,7 @@ from werkzeug.security import check_password_hash
 
 from app.decision_log import LOCATION_DAYS, make_flags
 from engine.blocked import Account, BlockedPayment
-from engine.config import HOLD_MINUTES, PIN_TRIES
+from engine.config import APPROVE_BELOW, BLOCK_FROM, HOLD_MINUTES, PIN_TRIES
 from engine.decide import decide
 from engine.notify import notify
 from engine.verify import Verification
@@ -85,7 +85,7 @@ class DemoBank:
         self.open = self.check = self.blocked = None
         self.face = None                   # the face check that is running now
         self.enrolling = None              # the face set-up that is running now
-        self.wrong_pins = 0                # wrong PINs while changing the face data
+        self.wrong_pins = 0                # wrong PINs in a row
         self.forget_old_locations(now)
 
     # --- a new payment ---------------------------------------------------------------------
@@ -102,6 +102,7 @@ class DemoBank:
             raise ValueError("Enter an amount above zero.")
         if amount > self.balance:
             raise ValueError("Not enough dummy balance.")
+        self.check_pin(data.get("pin"), now)   # every payment needs the PIN, also a low-risk one
 
         payment = {"time": now, "amount": amount, "receiver_id": receiver,
                    "device_id": str(data.get("device") or "unknown"),
@@ -129,7 +130,8 @@ class DemoBank:
         if decision["action"] == "approve":
             self.close("approved", "Approved", now)
         elif decision["action"] == "verify":
-            self.check = Verification(self.account.pin_hash, now, face=self.face_enrolled())
+            self.check = Verification(self.account.pin_hash, now, face=self.face_enrolled(),
+                                      pin_given=True)
             self.send_new_code(None, now)
         else:
             self.blocked = BlockedPayment(record["id"], self.account, self.answers)
@@ -154,11 +156,11 @@ class DemoBank:
         record = self.find_open(payment_id)
         if not self.blocked:
             raise ValueError("That payment was not blocked.")
-        self.blocked.it_was_me(now, face=self.face_enrolled())
+        self.blocked.it_was_me(now, face=self.face_enrolled(), pin_given=True)
         self.check = self.blocked.check
         self.send_new_code(None, now)
         return self.reply(record, "First a face check, then a code." if self.check.step == "face"
-                          else "Enter the code we sent you, then your PIN.")
+                          else "Enter the code we sent you.")
 
     def it_wasnt_me(self, payment_id, now):
         record = self.find_open(payment_id)
@@ -170,7 +172,7 @@ class DemoBank:
         return self.reply(record, "Account frozen. Set a new password and PIN.")
 
     def verify(self, payment_id, answer, now):
-        """One typed code or PIN."""
+        """One typed one-time code."""
         record = self.find_open(payment_id)
         if not self.check:
             raise ValueError("There is nothing to verify yet.")
@@ -241,7 +243,7 @@ class DemoBank:
         return self.after_check(record, old_code, result, now)
 
     def skip_face(self, payment_id, now):
-        """No camera: use the code and the PIN instead. Not possible for a blocked payment."""
+        """No camera: use the code instead (the PIN was already typed). Not possible for a blocked payment."""
         record = self.find_open(payment_id)
         if not self.check:
             raise ValueError("There is nothing to verify yet.")
@@ -273,8 +275,8 @@ class DemoBank:
             return False
 
     def check_pin(self, pin, now):
-        """Every change to the face data needs the PIN. Otherwise a thief with the unlocked phone
-        could set up their own face and pass every check."""
+        """Asked before every payment, before showing the balance and before every change to the face
+        data. Otherwise a thief with the unlocked phone could set up their own face."""
         self.refuse_if_stopped(now)
         if check_password_hash(self.account.pin_hash, str(pin)):
             self.wrong_pins = 0
@@ -284,7 +286,11 @@ class DemoBank:
             self.wrong_pins = 0
             self.held_until = now + timedelta(minutes=HOLD_MINUTES)
             raise ValueError(f"Too many wrong PINs. Your account is on hold until {self.held_until:%H:%M}.")
-        raise ValueError("That PIN is not right.")
+        raise ValueError(f"That PIN is not right. Tries left: {PIN_TRIES - self.wrong_pins}.")
+
+    def show_balance(self, pin, now):
+        self.check_pin(pin, now)
+        return {"balance": self.balance}
 
     def start_enroll(self, pin, now):
         self.check_pin(pin, now)
@@ -312,7 +318,7 @@ class DemoBank:
         self.check_pin(pin, now)
         self.enrolling = None
         delete_user(USER_ID)
-        return {"message": "Your face data is deleted. Checks now use a code and your PIN."}
+        return {"message": "Your face data is deleted. Risky payments now ask for a one-time code."}
 
     # --- travel mode (E6-S1) ------------------------------------------------------------------
 
@@ -415,9 +421,9 @@ class DemoBank:
                 "false_positives": sum(p["action"] == "block" and p["status"] == "approved" for p in payments),
             },
             "payments": payments,
-            "balance": self.balance,
+            "limits": {"approve_below": APPROVE_BELOW, "block_from": BLOCK_FROM},   # for the bank side
             "frozen": self.account.frozen,
-            "on_hold": bool(self.held_until and now < self.held_until),
+            "hold_until": f"{self.held_until:%H:%M}" if self.held_until and now < self.held_until else None,
             "travel": self.travel_state(now),
             "face_enrolled": self.face_enrolled(),
             "open_payment": self.waiting(),   # so the app can continue after a page reload

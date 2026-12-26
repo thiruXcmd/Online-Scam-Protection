@@ -5,7 +5,7 @@ import ScoreTest from './ScoreTest'
 export default function TestLab() {
   return (
     <>
-      <p className="muted">These use the real Python code. Start the backend first: python -m app.server</p>
+      <p className="muted">Try one part of the engine by itself. Nothing here is saved.</p>
       <LinkTest />
       <ScoreTest />
     </>

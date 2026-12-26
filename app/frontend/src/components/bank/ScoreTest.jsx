@@ -1,6 +1,6 @@
 // Ask the trained fraud model for a risk score.
 import { useState } from 'react'
-import { send } from '../backend'
+import { send } from '../../backend'
 
 export default function ScoreTest() {
   const [form, setForm] = useState({ amount: '42000', receiver: 'friend-1', history: '300', newDevice: false })
