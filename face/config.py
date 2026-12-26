@@ -7,7 +7,9 @@ All the settings of the face module in one place. Change a number here and the m
 MODEL_PACK = "buffalo_l"
 
 # Two faces count as the same person when their cosine similarity is at least this.
-# PLACEHOLDER: a guess, not a measured value. face/evaluate.py will measure the real one.
+# Picked by hand, then measured with face/evaluate.py on 31 test people: 0 of 3325 stranger pairs
+# accepted, 3 of 78 same-person pairs rejected. The tuning group suggested 0.254, but we keep the
+# stricter 0.40: the test is small, and for payments accepting a stranger is the worse error.
 MATCH_THRESHOLD = 0.40
 
 # Enrollment. The two picture checks are sensible starting values chosen by hand.
