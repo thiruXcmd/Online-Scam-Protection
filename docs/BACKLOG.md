@@ -18,7 +18,7 @@ Roles: user (payer), bank (runs the engine), admin (monitors the dashboard).
 | 3 | Week 3 | E5 Web app + dashboard, E6 Extras, then E3 Face, E7 Testing + report |
 
 **Order changed on 22 Dec 2026:** E3 (face) is parked until E4, E5 and E6 work. Until then a one-time code
-(OTP) is used wherever a story below says face check. E5-S3's face step, the face endpoints in E5-S2 and
+(OTP) is used wherever a story below says face check. (Face was connected to the app on 26 Dec 2026.) E5-S3's face step, the face endpoints in E5-S2 and
 E6-S2 (security photo) wait for E3. The face code is kept in face/.
 
 ---

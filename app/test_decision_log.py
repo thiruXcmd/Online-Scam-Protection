@@ -17,7 +17,7 @@ def test_every_part_of_a_decision_is_saved(bank):
     row = bank.log.all()[0]
     assert row["link"] == "warn" and row["risk"] == 0.25 and row["action"] == "approve"
     assert row["status"] == "approved" and row["outcome"] == "Approved" and row["finished"]
-    assert row["face_result"] is None                          # the face check comes with E3
+    assert row["face_result"] is None                          # approved without a face check
     for flag in ["new_receiver", "new_device", "travel_mode", "location_shared", *LOCATION_FLAGS]:
         assert row[flag] == 1, flag
 

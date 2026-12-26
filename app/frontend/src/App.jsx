@@ -1,6 +1,7 @@
 // Top of the app: remembers the shared state and picks which screen to show.
 import { useEffect, useState } from 'react'
 import { get } from './backend'
+import FaceSettings from './components/FaceSettings'
 import SignUp from './components/SignUp'
 import Pay from './components/Pay'
 import Settings from './components/Settings'
@@ -50,7 +51,7 @@ export default function App() {
       )}
 
       {!consent ? (
-        <SignUp onDone={setConsent} />
+        bank && <SignUp enrolled={bank.face_enrolled} onRefresh={refresh} onDone={setConsent} />
       ) : (
         <>
           <nav>
@@ -67,6 +68,7 @@ export default function App() {
           {tab === 'Settings' && (
             <>
               <Settings settings={settings} onChange={setSettings} consent={consent} onConsent={setConsent} />
+              {bank && <FaceSettings enrolled={bank.face_enrolled} onRefresh={refresh} />}
               {bank && <TravelMode travel={bank.travel} onRefresh={refresh} />}
             </>
           )}

@@ -18,11 +18,12 @@ export function get(path) {
   return call(path)
 }
 
-// Send data, for example send('decide', { amount: 500, ... }).
+// Send data, for example send('decide', { amount: 500, ... }), or a camera picture (a Blob).
 export function send(path, body) {
+  const isPicture = body instanceof Blob
   return call(path, {
     method: 'POST',
-    headers: { 'X-Demo': '1', 'Content-Type': 'application/json' }, // refused without X-Demo
-    body: JSON.stringify(body),
+    headers: { 'X-Demo': '1', 'Content-Type': isPicture ? 'image/jpeg' : 'application/json' }, // refused without X-Demo
+    body: isPicture ? body : JSON.stringify(body),
   })
 }

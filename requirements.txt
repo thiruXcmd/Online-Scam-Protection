@@ -1,5 +1,5 @@
 # Versions are not pinned yet; pin them once the project works.
-# The face packages are in face/requirements.txt (face comes last).
+# The app also needs the face packages: see face/requirements.txt.
 
 # --- Web backend ---
 flask             # backend API and serving the demo UI (FastAPI is the alternative)

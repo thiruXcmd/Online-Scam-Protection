@@ -16,6 +16,7 @@ MIN_HISTORY = 5
 WARNED_LINK_BOOST = 0.2
 
 # E4-S3: verification tries. All chosen by hand as sensible starting values.
+FACE_TRIES = 3      # tries at the face check, if the user has set up their face
 CODE_TRIES = 3      # tries at the one-time code
 PIN_TRIES = 2       # then tries at the PIN
 CODE_MINUTES = 5    # a one-time code stops working after this

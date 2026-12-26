@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { send } from '../backend'
 import { CITIES, DEVICES, KNOWN_RECEIVERS } from '../dummyData'
 import Blocked from './Blocked'
+import FaceCheck from './FaceCheck'
 import Messages from './Messages'
 import ResetForm from './ResetForm'
 import VerifyForm from './VerifyForm'
@@ -20,16 +21,20 @@ export default function Pay({ bank, consent, settings, onRefresh }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false) // true while waiting, so a double click cannot send twice
 
+  // Show the backend's answer about the payment.
+  async function show(reply) {
+    setPayment(reply)
+    // Cancelling does not clear the link, or the harder check could be skipped that way.
+    if (reply.status === 'approved') setWarnedLink(null)
+    await onRefresh()
+  }
+
   // Send one step to the backend and show its answer.
   async function step(path, body) {
     setBusy(true)
     setError('')
     try {
-      const reply = await send(path, body)
-      setPayment(reply)
-      // Cancelling does not clear the link, or the harder check could be skipped that way.
-      if (reply.status === 'approved') setWarnedLink(null)
-      await onRefresh()
+      await show(await send(path, body))
     } catch (problem) {
       setError(problem.message)
       // Go back to what the backend knows, for example after it was restarted.
@@ -132,7 +137,15 @@ export default function Pay({ bank, consent, settings, onRefresh }) {
       {waiting && !payment.step && (
         <Blocked busy={busy} onMe={() => step('it-was-me', { id })} />
       )}
-      {waiting && payment.step && (
+      {waiting && payment.step === 'face' && (
+        <FaceCheck
+          payment={payment}
+          busy={busy}
+          onUpdate={show}
+          onSkip={() => step('verify-face/skip', { id })}
+        />
+      )}
+      {waiting && payment.step && payment.step !== 'face' && (
         // The key gives an empty box for every new step and try.
         <VerifyForm
           key={`${payment.step}${payment.tries_left}`}

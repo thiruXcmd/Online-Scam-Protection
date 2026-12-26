@@ -23,7 +23,8 @@ export default function Dashboard({ counts, payments }) {
         ))}
       </div>
       <p className="muted">
-        A false positive is a blocked payment that the user then confirmed with "It was me", the code and the PIN.
+        A false positive is a blocked payment that the user then confirmed with "It was me" and two proofs (face
+        and code, or code and PIN).
       </p>
       <RiskChart payments={payments} />
       <DecisionTable payments={payments} />

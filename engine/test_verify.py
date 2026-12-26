@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from werkzeug.security import generate_password_hash
 
-from engine.config import CODE_MINUTES, CODE_TRIES, HOLD_MINUTES, PIN_TRIES
+from engine.config import CODE_MINUTES, CODE_TRIES, FACE_TRIES, HOLD_MINUTES, PIN_TRIES
 from engine.verify import Verification
 
 NOW = datetime(2026, 12, 22, 14, 0)
@@ -72,3 +72,46 @@ def test_nothing_is_accepted_after_the_end(check):
 def test_no_hold_after_passing(check):
     check.submit(check.code, NOW)
     assert not check.on_hold(NOW)
+
+
+# --- with the face check as the first step ---
+
+@pytest.fixture
+def face():
+    return Verification(generate_password_hash(PIN), NOW, face=True)
+
+
+def test_right_face_passes_and_no_code_is_made(face):
+    assert face.code is None
+    assert face.submit_face(True, "", NOW)["step"] == "passed"
+
+
+def test_face_tries_then_the_code_and_the_pin(face):
+    for left in range(FACE_TRIES - 1, 0, -1):
+        assert face.submit_face(False, "Too dark.", NOW)["message"] == f"Too dark. Tries left: {left}."
+    result = face.submit_face(False, "Too dark.", NOW)
+    assert result["step"] == "code" and result["tries_left"] == CODE_TRIES
+    assert face.submit(face.code, NOW)["step"] == "pin"         # the code alone is not enough
+    assert face.submit(PIN, NOW)["step"] == "passed"
+
+
+def test_skipped_face_needs_the_code_and_the_pin(face):
+    face.skip_face(NOW)
+    assert face.submit(face.code, NOW)["step"] == "pin"
+    assert face.submit(PIN, NOW)["step"] == "passed"
+
+
+def test_skipped_face_and_wrong_codes_lead_to_a_hold_not_to_the_pin(face):
+    face.skip_face(NOW)
+    assert fail(face, CODE_TRIES)["step"] == "held"
+
+
+def test_no_code_or_pin_works_during_the_face_step(face):
+    with pytest.raises(ValueError):
+        face.submit(PIN, NOW)
+
+
+def test_face_cannot_be_used_after_it_was_skipped(face):
+    assert face.skip_face(NOW)["step"] == "code"
+    with pytest.raises(ValueError):
+        face.submit_face(True, "", NOW)

@@ -4,8 +4,9 @@ E4-S4: "It was me" / "It wasn't me" on a blocked payment.
 Where the user sees it: on the "Payment blocked" screen, right after pressing Pay. A real bank would
 also send the question to the owner's registered phone, in case a thief is paying from another one.
 
-  "It was me"     anyone can press this, so it proves nothing. The one-time code AND the PIN are
-                  both needed (face and code once E3 is added), then the payment goes through.
+  "It was me"     anyone can press this, so it proves nothing. The face check AND the one-time code
+                  are both needed, then the payment goes through. A user who has not set up their
+                  face needs the code AND the PIN.
   "It wasn't me"  the account is frozen at once, until a new password and PIN are set.
 
 Every outcome is added to `log`, a plain list for now (saving it to a database is E5-S5).
@@ -56,18 +57,29 @@ class BlockedPayment:
         self.status = "waiting"   # waiting -> checking -> approved or held; or frozen
         self.check = None         # the Verification, once "It was me" is pressed
 
-    def it_was_me(self, now):
-        """Start the check. The app then "sends" self.check.code and calls submit()."""
+    def it_was_me(self, now, face=False):
+        """Start the check. `face` = this user has set up their face. See engine/verify.py."""
         if self.status != "waiting" or self.account.frozen:
             raise ValueError("This payment cannot be confirmed any more.")
         self.status = "checking"
-        self.check = Verification(self.account.pin_hash, now, need_both=True)
+        self.check = Verification(self.account.pin_hash, now, need_both=True, face=face)
 
     def submit(self, answer, now):
         """Check one typed answer. The payment goes through only when status becomes "approved"."""
+        self.must_be_checking()
+        return self.after(self.check.submit(answer, now), now)
+
+    def submit_face(self, passed, message, now):
+        """The same for one finished face check."""
+        self.must_be_checking()
+        return self.after(self.check.submit_face(passed, message, now), now)
+
+    def must_be_checking(self):
         if self.status != "checking" or self.account.frozen:
             raise ValueError("This payment cannot be confirmed any more.")
-        result = self.check.submit(answer, now)
+
+    def after(self, result, now):
+        """Finish the payment if this was the last step."""
         if result["step"] == "passed":
             self.finish("approved", 'Approved after "It was me"', now)
         elif result["step"] == "held":

@@ -121,6 +121,15 @@ Fill this in as each sprint runs. The "What I learned" part is your viva prepara
 - **E6-S3 (Settings.jsx, Messages.jsx):** the toggle and the scan on every tap came with E5-S1; this story checked them and added a warning in Settings while protection is off. Browser check on 23 Dec 2026: 3 taps gave 3 scans when on and 0 when off, no request left the app, and a link is not opened when the scanner does not answer.
   - Limits: links in other apps are not seen. With protection off, a payment after a bad link is not checked harder, and a scammer could talk the user into turning it off. The setting goes back to on after a page reload.
   - Even with protection on, a payment to a usual receiver after a warned link was approved (score 0.01 + 0.2 = 0.2, below 0.3).
-- **Done:** E5-S0, E5-S2 (without the face endpoints), E5-S1, E5-S5, E5-S4, E6-S1, E6-S4, E6-S3
+- **Face check connected to the app, 26 Dec 2026 (E5-S3, face part of E5-S2, E4-S3 and E4-S4):**
+  - Sign-up step 1 sets up the face (PIN, then 5 good pictures) and can be skipped; step 2 is the location choice. The face can be replaced or deleted in Settings.
+  - Medium risk: face (3 tries). If it fails or is skipped, the one-time code AND the PIN are needed (stricter than the backlog's "OTP or PIN", because a thief with the unlocked phone could read the code on it); out of tries means the hold. Blocked and "It was me": face AND code, no way around either. Without a face set up it works as before (medium risk: code, or PIN if the code fails; blocked: code AND PIN).
+  - The browser sends pictures to the backend, which runs the same check as the command line (face/web_check.py). Pictures stay in memory only. The log saves only words such as "not_live, ok".
+  - Every change to the face data needs the PIN, otherwise a thief with the unlocked phone could set up their own face. Two wrong PINs start the hold.
+  - Stopping after the random action was shown costs a try, otherwise a replayed video could be restarted until the action fits.
+  - Tested: automated tests, and a browser with a simulated camera. NOT yet tried with a live person in the browser, and there is still no measured liveness error rate.
+  - Limits: a user without a face set up can still pass a medium-risk payment with the code alone. A thief with the unlocked phone who also knows the PIN can skip or replace the face. A virtual camera can feed in a prepared video.
+  - Not built: the security photo (E6-S2) and its consent choice.
+- **Done:** E5-S0, E5-S2, E5-S3 (without the security photo consent), E5-S1, E5-S5, E5-S4, E6-S1, E6-S4, E6-S3
 - **Blocked:**
 - **What I learned (for the viva):**

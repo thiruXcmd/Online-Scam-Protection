@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 
 from engine.blocked import Account, BlockedPayment
-from engine.config import CODE_TRIES, PIN_TRIES
+from engine.config import CODE_TRIES, FACE_TRIES, PIN_TRIES
 
 NOW = datetime(2026, 12, 22, 14, 0)
 PIN = "4821"
@@ -102,3 +102,28 @@ def test_reset_unfreezes_and_only_the_new_pin_works(payment):
     later.submit(later.check.code, NOW)
     assert later.submit(PIN, NOW)["step"] == "pin"        # the old PIN is refused
     assert later.submit("7306", NOW)["step"] == "passed"
+
+
+def test_with_a_face_the_face_and_the_code_are_needed(payment):
+    payment.it_was_me(NOW, face=True)
+    with pytest.raises(ValueError):
+        payment.check.skip_face(NOW)
+    assert payment.submit_face(True, "", NOW)["step"] == "code"
+    assert payment.status == "checking"                         # the face alone is not enough
+    payment.submit(payment.check.code, NOW)
+    assert payment.status == "approved"
+
+
+def test_wrong_face_leads_to_a_hold_not_to_the_code(payment):
+    payment.it_was_me(NOW, face=True)
+    for _ in range(FACE_TRIES):
+        payment.submit_face(False, "No match.", NOW)
+    assert payment.status == "held" and payment.check.code is None
+
+
+def test_right_face_but_wrong_codes_leads_to_a_hold(payment):
+    payment.it_was_me(NOW, face=True)
+    payment.submit_face(True, "", NOW)
+    for _ in range(CODE_TRIES):
+        payment.submit(WRONG, NOW)
+    assert payment.status == "held"

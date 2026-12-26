@@ -2,24 +2,35 @@
 E5-S2: The pretend bank behind the demo app. It joins the modules for one payment:
 
   opened link -> phishing scanner \\
-                                   -> decide() -> message -> code / PIN -> approved, held or frozen
+                                   -> decide() -> message -> face / code / PIN -> approved, held or frozen
   payment     -> fraud model      /
 
 ALL DATA HERE IS FAKE: one demo user, dummy money, made-up earlier payments and no real SMS.
 Every decision is saved (app/decision_log.py). The balance, holds and freezes are only in memory, so
-restarting the server resets those. A real bank must save them too.
+restarting the server resets those. A real bank must save them too. The user's face embedding is saved,
+encrypted (face/store.py).
 
 LIMIT: the device, city and opened link are what the app reports. A real bank cannot trust that alone.
 """
 
 import math
+import uuid
 from datetime import date, timedelta
+
+from cryptography.fernet import InvalidToken
+from werkzeug.security import check_password_hash
 
 from app.decision_log import LOCATION_DAYS, make_flags
 from engine.blocked import Account, BlockedPayment
+from engine.config import HOLD_MINUTES, PIN_TRIES
 from engine.decide import decide
 from engine.notify import notify
 from engine.verify import Verification
+from face.config import ENROLL_PICTURES
+from face.embedder import FaceError
+from face.enroll import add_picture, delete_user, good_embedding, save_average
+from face.store import load_embedding
+from face.web_check import WebFaceCheck
 from fraud.location_sim import CITIES
 from fraud.predict import features_for, predict
 from phishing.predict import check_link
@@ -30,6 +41,8 @@ PASSWORD, PIN = "demo-password", "4821"
 REGULAR_RECEIVERS = ["amma@demobank", "grocer@demobank", "rent@demobank"]
 PHONE = "my-phone"
 LOCATION_FIELDS = ["city", "country", "lat", "lon", "ip_lat", "ip_lon"]
+USER_ID = "demo_user"   # the name of the face file in data/face_embeddings/
+ENROLL_MINUTES = 5      # time to take the pictures after the PIN was typed
 MAX_TRIP_DAYS = 60   # travel mode ends by itself, so nobody can leave it on for ever
 
 
@@ -52,10 +65,13 @@ def fake_history(now, count=30):
 
 
 class DemoBank:
-    """The demo user's account, payments and messages. `score` and `scan` are only replaced in tests."""
+    """The demo user's account, payments and messages.
 
-    def __init__(self, now, log, score=predict, scan=check_link):
-        self.score, self.scan = score, scan
+    `score`, `scan`, `face_check` and `embed` are only replaced in tests.
+    """
+
+    def __init__(self, now, log, score=predict, scan=check_link, face_check=WebFaceCheck, embed=good_embedding):
+        self.score, self.scan, self.face_check, self.embed = score, scan, face_check, embed
         self.account = Account(PASSWORD, PIN)
         self.balance = START_BALANCE
         self.history = fake_history(now)   # approved payments, what the model compares with
@@ -67,6 +83,9 @@ class DemoBank:
         self.trip = None                   # travel mode: (first day, last day), or None = off
         # The one payment that waits for the user, with its check or its "was this you?" question.
         self.open = self.check = self.blocked = None
+        self.face = None                   # the face check that is running now
+        self.enrolling = None              # the face set-up that is running now
+        self.wrong_pins = 0                # wrong PINs while changing the face data
         self.forget_old_locations(now)
 
     # --- a new payment ---------------------------------------------------------------------
@@ -74,12 +93,7 @@ class DemoBank:
     def pay(self, data, now):
         """Score one payment and decide. `data` is the JSON from the app."""
         self.forget_old_locations(now)
-        if self.account.frozen:
-            raise ValueError("Your account is frozen. Set a new password and PIN first.")
-        if self.held_until and now < self.held_until:
-            raise ValueError(f"Your payments are on hold until {self.held_until:%H:%M}.")
-        if self.open:
-            raise ValueError("Finish or cancel the payment that is waiting first.")
+        self.refuse_if_stopped(now)
 
         amount, receiver = float(data.get("amount") or 0), str(data.get("receiver") or "").strip()
         if not receiver or len(receiver) > 100:
@@ -115,11 +129,19 @@ class DemoBank:
         if decision["action"] == "approve":
             self.close("approved", "Approved", now)
         elif decision["action"] == "verify":
-            self.check = Verification(self.account.pin_hash, now)
-            self.send_code(now)
+            self.check = Verification(self.account.pin_hash, now, face=self.face_enrolled())
+            self.send_new_code(None, now)
         else:
             self.blocked = BlockedPayment(record["id"], self.account, self.answers)
         return self.reply(record, decision["reason"])
+
+    def refuse_if_stopped(self, now):
+        if self.account.frozen:
+            raise ValueError("Your account is frozen. Set a new password and PIN first.")
+        if self.held_until and now < self.held_until:
+            raise ValueError(f"Your payments are on hold until {self.held_until:%H:%M}.")
+        if self.open:
+            raise ValueError("Finish or cancel the payment that is waiting first.")
 
     # --- the user's answers ----------------------------------------------------------------
 
@@ -132,16 +154,18 @@ class DemoBank:
         record = self.find_open(payment_id)
         if not self.blocked:
             raise ValueError("That payment was not blocked.")
-        self.blocked.it_was_me(now)
+        self.blocked.it_was_me(now, face=self.face_enrolled())
         self.check = self.blocked.check
-        self.send_code(now)
-        return self.reply(record, "Enter the code we sent you, then your PIN.")
+        self.send_new_code(None, now)
+        return self.reply(record, "First a face check, then a code." if self.check.step == "face"
+                          else "Enter the code we sent you, then your PIN.")
 
     def it_wasnt_me(self, payment_id, now):
         record = self.find_open(payment_id)
         if not self.blocked:
             raise ValueError("That payment was not blocked.")
         self.blocked.it_wasnt_me(now)
+        self.enrolling = None              # a thief may have started it
         self.close("frozen", self.answers[-1]["outcome"], now)
         return self.reply(record, "Account frozen. Set a new password and PIN.")
 
@@ -152,9 +176,11 @@ class DemoBank:
             raise ValueError("There is nothing to verify yet.")
         old_code = self.check.code
         result = (self.blocked or self.check).submit(str(answer), now)
-        if self.check.code != old_code:    # the old one had expired
-            self.send_code(now)
+        return self.after_check(record, old_code, result, now)
 
+    def after_check(self, record, old_code, result, now):
+        """Do what the verification answered: send a new code, let the payment through or hold it."""
+        self.send_new_code(old_code, now)
         if result["step"] == "passed":
             self.close("approved", self.answers[-1]["outcome"] if self.blocked else "Approved after verification", now)
         elif result["step"] == "held":
@@ -166,7 +192,8 @@ class DemoBank:
         """Stop a waiting payment. After a wrong answer this starts the hold, otherwise a thief
         could cancel and pay again to get new tries."""
         record = self.find_open(payment_id)
-        if self.check and self.check.failed:
+        stopped_half_way = self.drop_face_check()
+        if self.check and (self.check.failed or stopped_half_way):
             self.held_until = self.check.start_hold(now)
             self.close("held", "Held, cancelled after a wrong answer", now)
             return self.reply(record, f"Cancelled. You can pay again after {self.held_until:%H:%M}.")
@@ -179,6 +206,113 @@ class DemoBank:
             raise ValueError("Your account is not frozen.")
         self.account.reset(str(password), str(pin))
         return {"message": "Password and PIN changed. You can pay again."}
+
+    # --- the face check of a waiting payment --------------------------------------------------
+
+    def start_face(self, payment_id, now):
+        """Start a face check. The app then sends camera pictures to face_picture()."""
+        record = self.find_open(payment_id)
+        if not self.check or self.check.step != "face":
+            raise ValueError("This payment does not need a face check now.")
+        result = None
+        if self.drop_face_check():         # see WebFaceCheck.action_shown for why this costs a try
+            result = self.finish_face(False, "stopped", "The last face check was stopped half way.", now)
+            if self.check is None or self.check.step != "face":   # that was the last try
+                return {"session": None, "prompt": "", "payment": result}
+        self.face = self.face_check(USER_ID)
+        return {"session": self.face.id, "prompt": self.face.prompt,
+                "payment": result or self.reply(record, "")}
+
+    def face_picture(self, session_id, picture, now):
+        """One camera picture. "payment" is empty until the check is over."""
+        if not self.face or self.face.id != session_id:
+            raise ValueError("That face check is over. Start a new one.")
+        answer = self.face.add(picture)
+        if answer is None:
+            return {"prompt": self.face.prompt, "payment": None}
+        self.drop_face_check()
+        result, message = answer
+        return {"prompt": "", "payment": self.finish_face(result["passed"], result["reason"], message, now)}
+
+    def finish_face(self, passed, reason, message, now):
+        record, old_code = self.open, self.check.code
+        self.log_face(reason)
+        result = (self.blocked or self.check).submit_face(passed, message, now)
+        return self.after_check(record, old_code, result, now)
+
+    def skip_face(self, payment_id, now):
+        """No camera: use the code and the PIN instead. Not possible for a blocked payment."""
+        record = self.find_open(payment_id)
+        if not self.check:
+            raise ValueError("There is nothing to verify yet.")
+        old_code = self.check.code
+        result = self.check.skip_face(now)
+        self.drop_face_check()
+        self.log_face("skipped")
+        return self.after_check(record, old_code, result, now)
+
+    def drop_face_check(self):
+        """End the running face check, if any. True if it was stopped after the action was shown."""
+        face, self.face = self.face, None
+        if face is None:
+            return False
+        face.close()
+        return face.action_shown
+
+    def log_face(self, reason):
+        earlier = self.open.get("face_result")
+        self.open["face_result"] = f"{earlier}, {reason}" if earlier else reason
+        self.log.set_face(self.open["id"], self.open["face_result"])
+
+    # --- setting up and deleting the face data (E3-S1) -----------------------------------------
+
+    def face_enrolled(self):
+        try:
+            return load_embedding(USER_ID) is not None
+        except InvalidToken:               # the key was lost or the file was changed: unusable
+            return False
+
+    def check_pin(self, pin, now):
+        """Every change to the face data needs the PIN. Otherwise a thief with the unlocked phone
+        could set up their own face and pass every check."""
+        self.refuse_if_stopped(now)
+        if check_password_hash(self.account.pin_hash, str(pin)):
+            self.wrong_pins = 0
+            return
+        self.wrong_pins += 1
+        if self.wrong_pins >= PIN_TRIES:   # a PIN has only 10,000 values, so guessing must be slow
+            self.wrong_pins = 0
+            self.held_until = now + timedelta(minutes=HOLD_MINUTES)
+            raise ValueError(f"Too many wrong PINs. Your account is on hold until {self.held_until:%H:%M}.")
+        raise ValueError("That PIN is not right.")
+
+    def start_enroll(self, pin, now):
+        self.check_pin(pin, now)
+        self.enrolling = {"id": uuid.uuid4().hex, "embeddings": [], "ends": now + timedelta(minutes=ENROLL_MINUTES)}
+        return {"session": self.enrolling["id"], "needed": ENROLL_PICTURES}
+
+    def enroll_picture(self, session_id, picture, now):
+        """One picture for the face set-up. A bad one is not counted. The pictures are never saved."""
+        if not self.enrolling or self.enrolling["id"] != session_id or now >= self.enrolling["ends"]:
+            self.enrolling = None
+            raise ValueError("The face set-up took too long or was replaced. Start again.")
+        embeddings, message = self.enrolling["embeddings"], "Good. Move your head a little for the next one."
+        try:
+            add_picture(picture, embeddings, self.embed)
+        except FaceError as error:
+            message = str(error)
+        count, done = len(embeddings), len(embeddings) == ENROLL_PICTURES
+        if done:
+            save_average(USER_ID, embeddings)
+            self.enrolling = None
+            message = "Your face is set up. The pictures were not saved."
+        return {"count": count, "done": done, "message": message}
+
+    def delete_face(self, pin, now):
+        self.check_pin(pin, now)
+        self.enrolling = None
+        delete_user(USER_ID)
+        return {"message": "Your face data is deleted. Checks now use a code and your PIN."}
 
     # --- travel mode (E6-S1) ------------------------------------------------------------------
 
@@ -228,6 +362,11 @@ class DemoBank:
         if self.trip and self.trip[1] < now.date():
             self.trip = None               # the dates of a finished trip are not needed any more
 
+    def send_new_code(self, old_code, now):
+        """Send the code if the check has made a new one (at the code step, or the old one expired)."""
+        if self.check.code != old_code:
+            self.send_code(now)
+
     def send_code(self, now):
         """SIMULATED SMS. In real life the code must go to the phone only, never back to the app."""
         self.inbox.append({"time": now.isoformat(timespec="seconds"), "channel": "SMS (simulated)",
@@ -235,6 +374,7 @@ class DemoBank:
 
     def close(self, status, outcome, now):
         """The waiting payment is finished. Money only moves here, and only when approved."""
+        self.drop_face_check()             # for example "It wasn't me" during a face check
         self.log.finish(self.open["id"], status, outcome, now)
         self.open.update(status=status, outcome=outcome)
         if status == "approved":
@@ -244,7 +384,7 @@ class DemoBank:
 
     def reply(self, record, message, step=None):
         """What the app gets back about one payment."""
-        step = step or ({"step": "code", "tries_left": self.check.tries_left} if self.check else {})
+        step = step or ({"step": self.check.step, "tries_left": self.check.tries_left} if self.check else {})
         return {**record, "message": message, "step": step.get("step"), "tries_left": step.get("tries_left"),
                 "balance": self.balance, "inbox": self.inbox[-5:]}
 
@@ -279,5 +419,6 @@ class DemoBank:
             "frozen": self.account.frozen,
             "on_hold": bool(self.held_until and now < self.held_until),
             "travel": self.travel_state(now),
+            "face_enrolled": self.face_enrolled(),
             "open_payment": self.waiting(),   # so the app can continue after a page reload
         }

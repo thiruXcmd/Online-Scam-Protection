@@ -62,7 +62,8 @@ def match_picture(user_id, picture, embed=get_embedding):
 def verify(user_id, session=run_live_session):
     """The full check on the webcam: liveness, then match. This is the one to use for payments.
 
-    `session` is only passed in by tests.
+    `session` runs the liveness check. The web page (face/web_check.py) and the tests pass in
+    their own; everyone else leaves it out and uses the webcam.
     """
     if load_embedding(user_id) is None:
         return make_result("not_enrolled")   # the camera is not even turned on

@@ -5,13 +5,17 @@ E5-S2: The backend. The React app talks to the Python modules through these addr
   POST /api/score-transaction   the fraud model alone (Test lab tab)
   POST /api/decide              a new payment: approve, verify or block
   POST /api/verify              one typed code or PIN
+  POST /api/verify-face/start, /api/verify-face/<session>/picture    the face check of a payment
+  POST /api/verify-face/skip    use the code and the PIN instead
+  POST /api/enroll-face/start, /api/enroll-face/<session>/picture    set up the face (needs the PIN)
+  POST /api/delete-face         delete the face data (needs the PIN)
   POST /api/it-was-me, /api/it-wasnt-me, /api/cancel    answers for a waiting payment
   POST /api/reset-account       new password and PIN after a freeze
   POST /api/travel-mode         set or clear the travel dates
   GET  /api/dashboard           counts and the decision log
 
-It only passes data along: the payment steps are in app/bank.py, the checks in phishing/, fraud/
-and engine/. The face routes are parked in face/app_parts/ until E3 is picked again.
+It only passes data along: the payment steps are in app/bank.py, the checks in phishing/, fraud/,
+face/ and engine/. Camera pictures are only held in memory while they are checked, never saved.
 
 Run from the project root, then start the front end with "npm run dev" in app/frontend:
     venv\\Scripts\\python -m app.server
@@ -26,6 +30,8 @@ from flask import Flask, jsonify, request
 
 from app.bank import DemoBank
 from app.decision_log import DecisionLog
+from face.embedder import load_model
+from face.web_check import to_picture
 from fraud.predict import predict
 from phishing.predict import check_link
 
@@ -91,6 +97,48 @@ def verify():
     data = body()
     with lock:
         return jsonify(bank.verify(data.get("id"), data.get("answer", ""), datetime.now()))
+
+
+@app.post("/api/verify-face/start")
+def verify_face_start():
+    data = body()
+    load_model()   # slow the first time, so not inside the lock and before the camera is on
+    with lock:
+        return jsonify(bank.start_face(data.get("id"), datetime.now()))
+
+
+@app.post("/api/verify-face/<session>/picture")
+def verify_face_picture(session):
+    picture = to_picture(request.get_data())
+    with lock:
+        return jsonify(bank.face_picture(session, picture, datetime.now()))
+
+
+@app.post("/api/verify-face/skip")
+def verify_face_skip():
+    with lock:
+        return jsonify(bank.skip_face(body().get("id"), datetime.now()))
+
+
+@app.post("/api/enroll-face/start")
+def enroll_face_start():
+    data = body()
+    load_model()
+    with lock:
+        return jsonify(bank.start_enroll(data.get("pin", ""), datetime.now()))
+
+
+@app.post("/api/enroll-face/<session>/picture")
+def enroll_face_picture(session):
+    picture = to_picture(request.get_data())
+    with lock:
+        return jsonify(bank.enroll_picture(session, picture, datetime.now()))
+
+
+@app.post("/api/delete-face")
+def delete_face():
+    with lock:
+        return jsonify(bank.delete_face(body().get("pin", ""), datetime.now()))
 
 
 @app.post("/api/it-was-me")

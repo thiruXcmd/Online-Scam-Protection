@@ -2,7 +2,7 @@
 E4-S1 and E4-S2: The decision engine. Turns a risk score (0 to 1) into one action:
 
   approve : the payment goes through
-  verify  : the user must prove who they are (a one-time code now, the face check later)
+  verify  : the user must prove who they are (face check, or a one-time code)
   block   : the payment is stopped
 
 The score comes from fraud.predict.predict(). The limits are in engine/config.py.

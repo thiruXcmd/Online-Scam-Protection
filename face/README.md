@@ -1,8 +1,7 @@
 # face/
 
 Layer 3 of the project: checks that the person at the camera is live and is the enrolled user.
-It works on its own from the command line. It is **not connected to the app yet**: the app still asks
-for a one-time code (see "Parked app parts" below).
+The app uses it for risky payments (`app/bank.py`). It also works on its own from the command line.
 
 ## How it works
 
@@ -17,6 +16,8 @@ for a one-time code (see "Parked app parts" below).
 The answer is `{passed, similarity, live_score, reason}`. The reason is one of `ok`, `no_face`,
 `multiple_faces`, `not_live`, `challenge_failed`, `no_match`, `not_enrolled`. Retries and one-time codes
 are the decision engine's job, not this module's.
+
+In the app, `web_check.py` runs the same check on pictures sent by the browser.
 
 Other files: `embedder.py` (face to embedding), `store.py` (encrypted saving), `config.py` (all settings),
 `demo.py` (menu), `evaluate.py` (measures the matching), `antispoof.py` (older anti-spoofing trial, used
@@ -60,6 +61,8 @@ because the picture could not be judged. That is far too few to claim that repla
   virtual camera never shows a screen at all.
 - **Video replay:** a recording has about 1 chance in 3 of showing the right action. Then only the
   passive check is left.
+- **The browser is trusted:** the app believes that the pictures come from a real camera. A virtual camera or a
+  changed browser can send a prepared video.
 - **Masks and identical twins** were not tested.
 - **Biometrics are sensitive:** a face cannot be changed like a password. The embedding is encrypted, but the
   key is on the same computer, so it does not protect against someone who can use that account.
@@ -107,13 +110,8 @@ Libraries (licences are for the code, not the models):
 Test photos: a folder named "AxonLabs_NIST_samples" (62 people, 3 photos each; 170 of 186 usable).
 **The source link and licence are not confirmed yet.** Do not publish the results until they are.
 
-## Parked app parts
+## Old app parts
 
-`app_parts/` holds the pieces that were taken out of the app on 22 Dec 2026. They were written for the older
-version of this module (for example, EnrollCamera takes 3 pictures but enrolment now needs 5), so they need
-updating before use.
-- face_routes.py, liveness_log.py: backend routes (how to plug them in is at the top of face_routes.py)
-- FaceCheck, EnrollCamera, LivenessCamera, LivenessLog (.jsx): go back in app/frontend/src/components/
-- camera.js: goes back in app/frontend/src/, and camera.css goes at the end of index.css there
-- SignUp, Blocked, ConsentBoxes (.jsx): the old versions with face steps and security photo consent, to copy from
-- Pay.jsx (medium risk), TestLab.jsx and the names in dummyData.js, api.js and Dashboard.jsx also need the face step again
+`app_parts/` holds the screens and routes of the older version of this module. The app does not use them any
+more. Only the security photo texts (Blocked.jsx, ConsentBoxes.jsx, for E6-S2) and the table that counts
+liveness tries (LivenessLog.jsx, liveness_log.py) have no newer version.

@@ -1,4 +1,4 @@
-# Packages for the parked face module only. Run from the project root:
+# Packages for the face module. The app needs them too. Run from the project root:
 #   pip install -r face/requirements.txt
 
 # --- Vision ---

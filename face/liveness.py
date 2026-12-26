@@ -359,56 +359,84 @@ def show(frame, text):
     cv2.imshow("Face check", preview)
 
 
-def record_session(camera, landmarker, check):
-    """Guide the user through the check.
+class Recording:
+    """One liveness session, fed with one camera picture at a time.
 
-    Returns the pictures (before, during, after), or a Session if it failed.
-    There are three stages, each with its own time limit:
+    The webcam loop below and the web page (face/web_check.py) both use it, so they follow
+    the same rules. There are three stages, each with its own time limit:
       look   : one face looks straight at the camera
       action : the user does the action
       return : the user looks straight again
     """
-    import cv2
 
-    stage, lost_frames, before, during = "look", 0, None, None
-    start = time.monotonic()
-    deadline = start + LOOK_LIMIT
-    timestamp_ms = -1
-    while True:
-        ok, frame = camera.read()
-        if not ok:
-            raise CameraError("No picture from the camera. Is it connected and not in use?")
-        now = time.monotonic()
+    def __init__(self, landmarker, check):
+        self.landmarker, self.check = landmarker, check
+        self.stage = "look"
+        self.lost_frames = 0
+        self.before = self.during = None
+        self.start = self.deadline = None   # the clock starts with the first picture
+        self.timestamp_ms = -1
+
+    @property
+    def prompt(self):
+        """What to show the user now."""
+        return "Look straight at the camera" if self.stage == "return" else self.check.prompt
+
+    def add(self, frame, now):
+        """Look at one picture taken at `now` (seconds).
+
+        Returns None while the check goes on, a Session if it failed, or the pictures
+        (before, during, after) when the user has done everything.
+        """
+        if self.start is None:
+            self.start, self.deadline = now, now + LOOK_LIMIT
+        check = self.check
         # MediaPipe needs every time to be later than the one before.
-        timestamp_ms = max(int((now - start) * 1000), timestamp_ms + 1)
-        count, face = read_faces(landmarker, frame, timestamp_ms)
-        lost_frames = 0 if face else lost_frames + 1
+        self.timestamp_ms = max(int((now - self.start) * 1000), self.timestamp_ms + 1)
+        count, face = read_faces(self.landmarker, frame, self.timestamp_ms)
+        self.lost_frames = 0 if face else self.lost_frames + 1
 
         # Once the action has started the face must stay in view, or it could be swapped.
-        if now > deadline or (stage != "look" and lost_frames > MAX_LOST_FRAMES):
+        if now > self.deadline or (self.stage != "look" and self.lost_frames > MAX_LOST_FRAMES):
             if count > 1:
                 return Session("multiple_faces", "Only you should be in the picture.")
             if count == 0:
                 return Session("no_face", "Your face was not in view.")
-            waiting_for = "Look straight at the camera" if stage == "return" else check.prompt
-            return Session("challenge_failed", f"Time ran out at: {waiting_for} ({check.progress})")
+            return Session("challenge_failed", f"Time ran out at: {self.prompt} ({check.progress})")
 
-        if stage == "look":
+        if self.stage == "look":
             check.update(face)
             if check.normal_ear is not None:
-                before, stage, deadline = frame, "action", now + TIME_LIMIT
-        elif stage == "action":
+                self.before, self.stage, self.deadline = frame, "action", now + TIME_LIMIT
+        elif self.stage == "action":
             check.update(face)
             if check.result is False:
                 return Session("challenge_failed", check.reason)
             if check.result is True:
-                stage, deadline = "return", now + RETURN_LIMIT
+                self.stage, self.deadline = "return", now + RETURN_LIMIT
             elif face and check.turn_count <= 1:
-                during = frame   # for a turn: just as it starts to count, before a full side view
+                self.during = frame   # for a turn: just as it starts to count, before a full side view
         elif face and FRONT[0] <= face.nose <= FRONT[1] and face.ear > OPEN_FRACTION * check.normal_ear:
-            return before, during, frame
+            return self.before, self.during, frame
+        return None
 
-        show(frame, "Look straight at the camera" if stage == "return" else check.prompt)
+
+def record_session(camera, landmarker, check):
+    """Guide the user through the check on the webcam.
+
+    Returns the pictures (before, during, after), or a Session if it failed.
+    """
+    import cv2
+
+    recording = Recording(landmarker, check)
+    while True:
+        ok, frame = camera.read()
+        if not ok:
+            raise CameraError("No picture from the camera. Is it connected and not in use?")
+        outcome = recording.add(frame, time.monotonic())
+        if outcome is not None:
+            return outcome
+        show(frame, recording.prompt)
         if cv2.waitKey(1) & 0xFF == ord("q"):
             return Session("challenge_failed", "Cancelled.")
 

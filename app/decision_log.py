@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS decisions (
     new_city INTEGER,
     new_country INTEGER,
     impossible_travel INTEGER,
-    face_result TEXT,           -- empty until the face check is added (E3)
+    face_result TEXT,           -- each face check in order, e.g. "not_live, ok" or "skipped"; empty = none
     status TEXT NOT NULL,       -- waiting, approved, held, frozen, cancelled
     outcome TEXT NOT NULL,      -- the same in words
     finished TEXT               -- time of the outcome; empty while waiting
@@ -90,6 +90,10 @@ class DecisionLog:
     def finish(self, payment_id, status, outcome, now):
         self.run("UPDATE decisions SET status = ?, outcome = ?, finished = ? WHERE id = ?",
                  (status, outcome, now.isoformat(timespec="seconds"), payment_id))
+
+    def set_face(self, payment_id, face_result):
+        """Only words such as "ok" or "no_match" are saved, nothing about the face itself."""
+        self.run("UPDATE decisions SET face_result = ? WHERE id = ?", (face_result, payment_id))
 
     def cancel_waiting(self, now):
         """After a restart nobody can answer the old waiting payments any more. No money had moved."""

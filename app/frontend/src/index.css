@@ -132,3 +132,8 @@ table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 th, td { white-space: nowrap; text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 .receiver { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+/* Camera preview, mirrored so it behaves like a mirror. */
+.camera { display: block; width: 100%; max-width: 400px; border-radius: 8px; margin-bottom: 8px; transform: scaleX(-1); }
+.camera[hidden] { display: none; }
+.prompt { font-size: 1.3rem; font-weight: 600; }

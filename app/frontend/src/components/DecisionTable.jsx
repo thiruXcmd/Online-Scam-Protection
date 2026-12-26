@@ -31,6 +31,11 @@ function signs(payment) {
   return found.join(', ') || 'none'
 }
 
+// Results of the face checks of a payment, e.g. "not_live, ok" -> "not live, ok".
+function faceResult(payment) {
+  return payment.face_result?.replaceAll('_', ' ') ?? 'none'
+}
+
 export default function DecisionTable({ payments }) {
   const [filter, setFilter] = useState('All payments')
   const found = payments.filter(FILTERS[filter]).reverse()
@@ -60,6 +65,7 @@ export default function DecisionTable({ payments }) {
                 <th className="number">Risk</th>
                 <th>Decision</th>
                 <th>Outcome</th>
+                <th>Face check</th>
                 <th>Link opened before</th>
                 <th>Signs</th>
               </tr>
@@ -77,6 +83,7 @@ export default function DecisionTable({ payments }) {
                   <td className="number">{p.risk.toFixed(2)}</td>
                   <td>{DECISION[p.action]}</td>
                   <td>{p.outcome}</td>
+                  <td>{faceResult(p)}</td>
                   <td>{p.link ? `yes, scanner: ${p.link}` : 'no'}</td>
                   <td>{signs(p)}</td>
                 </tr>
